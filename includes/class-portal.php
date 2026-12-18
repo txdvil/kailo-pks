@@ -218,13 +218,14 @@ class Kailo_PKS_Portal {
 		$ua       = Kailo_PKS_Helpers::user_agent();
 
 		Kailo_PKS_Helpers::set( $id, 'body_snapshot', $snapshot );
+		Kailo_PKS_Helpers::set( $id, 'head_snapshot', Kailo_PKS_Template::head_html( $id ) );
 		Kailo_PKS_Helpers::set( $id, 'client_signature', $sig );
 		Kailo_PKS_Helpers::set( $id, 'client_signed_at', $now );
 		Kailo_PKS_Helpers::set( $id, 'client_sign_ip', $ip );
 		Kailo_PKS_Helpers::set( $id, 'client_sign_ua', $ua );
 		Kailo_PKS_Helpers::set( $id, 'client_signed_name', Kailo_PKS_Helpers::get( $id, 'client_pic_name' ) );
 		Kailo_PKS_Helpers::set( $id, 'client_otp_verified', Kailo_PKS_Settings::get( 'require_otp' ) ? Kailo_PKS_Helpers::get( $id, 'client_email' ) : '' );
-		$hash = hash( 'sha256', $snapshot . '|' . hash( 'sha256', $raw ) . '|' . $now . '|' . $ip );
+		$hash = hash( 'sha256', Kailo_PKS_Template::head_html( $id ) . $snapshot . '|' . hash( 'sha256', $raw ) . '|' . $now . '|' . $ip );
 		Kailo_PKS_Helpers::set( $id, 'doc_hash', $hash );
 		delete_post_meta( $id, '_kpks_otp_hash' );
 		Kailo_PKS_Helpers::log( $id, 'Signed by client ' . Kailo_PKS_Helpers::get( $id, 'client_pic_name' ) . ' · UA: ' . $ua . ' · hash ' . substr( $hash, 0, 16 ) . '…', 'client' );
@@ -267,7 +268,7 @@ class Kailo_PKS_Portal {
 
 	public static function missing_terms( $id ) {
 		$missing = array();
-		foreach ( array( 'contract_number', 'contract_date', 'start_date', 'end_date', 'service_scope', 'fees' ) as $k ) {
+		foreach ( array( 'contract_number', 'contract_date', 'start_date', 'end_date', 'fees' ) as $k ) {
 			if ( '' === trim( (string) Kailo_PKS_Helpers::get( $id, $k ) ) ) {
 				$missing[] = $k;
 			}

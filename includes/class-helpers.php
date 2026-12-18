@@ -37,15 +37,15 @@ class Kailo_PKS_Helpers {
 	 */
 	public static function client_fields() {
 		return array(
-			'client_company'      => array( 'Nama perusahaan / usaha', 'text', true, false ),
-			'client_entity'       => array( 'Bentuk usaha', 'select', true, false ),
+			'client_company'      => array( 'Nama usaha / brand', 'text', true, false ),
+			'client_entity'       => array( 'Bentuk usaha (pilih Perorangan bila pemilik brand perorangan)', 'select', true, false ),
 			'client_address'      => array( 'Alamat lengkap', 'textarea', true, true ),
 			'client_npwp'         => array( 'NPWP', 'text', false, false ),
 			'client_nib'          => array( 'NIB', 'text', false, false ),
 			'client_pic_name'     => array( 'Nama penanda tangan', 'text', true, false ),
-			'client_pic_title'    => array( 'Jabatan penanda tangan', 'text', true, false ),
-			'client_id_number'    => array( 'No. KTP penanda tangan', 'text', false, false ),
-			'client_phone'        => array( 'No. telepon / WhatsApp', 'tel', true, true ),
+			'client_pic_title'    => array( 'Jabatan penanda tangan (mis. Pemilik, Direktur)', 'text', true, false ),
+			'client_id_number'    => array( 'No. KTP penanda tangan', 'text', true, false ),
+			'client_phone'        => array( 'No. WhatsApp resmi', 'tel', true, true ),
 			'client_email'        => array( 'Email', 'email', true, true ),
 			'client_bank_name'    => array( 'Nama bank (untuk pencairan/refund)', 'text', false, true ),
 			'client_bank_account' => array( 'No. rekening', 'text', false, true ),
@@ -59,22 +59,24 @@ class Kailo_PKS_Helpers {
 	}
 
 	public static function entity_options() {
-		return array( 'PT', 'CV', 'UD', 'Koperasi', 'Yayasan', 'Perorangan', 'Lainnya' );
+		return array( 'Perorangan', 'PT', 'CV', 'UD', 'Koperasi', 'Yayasan', 'Lainnya' );
 	}
 
 	/** Contract fields set by Kailo (admin). */
 	public static function contract_fields() {
 		return array(
+			'client_code'     => array( 'Client code (permanent, e.g. C002)', 'text' ),
 			'contract_number' => array( 'PKS number', 'text' ),
 			'contract_date'   => array( 'Agreement date', 'date' ),
 			'start_date'      => array( 'Start date', 'date' ),
 			'end_date'        => array( 'End date', 'date' ),
 			'auto_renew'      => array( 'Auto-renew', 'checkbox' ),
-			'notice_days'     => array( 'Termination / non-renewal notice (days)', 'number' ),
-			'service_scope'   => array( 'Scope of services', 'textarea' ),
-			'fees'            => array( 'Fees / rate card', 'textarea' ),
-			'payment_terms'   => array( 'Payment terms', 'textarea' ),
-			'special_terms'   => array( 'Special terms (optional)', 'textarea' ),
+			'notice_days'     => array( 'Non-renewal notice (days; 90 = 3 bulan)', 'number' ),
+			'payment_days'    => array( 'Invoice payment term (working days)', 'number' ),
+			'fees'            => array( 'Commercial terms – Lampiran I', 'textarea' ),
+			'special_terms'   => array( 'Special terms (optional, shown in Lampiran I)', 'textarea' ),
+			'service_scope'   => array( 'Extra scope notes (optional, only if your template uses {{ruang_lingkup}})', 'textarea' ),
+			'payment_terms'   => array( 'Extra payment notes (optional, only if your template uses {{ketentuan_pembayaran}})', 'textarea' ),
 		);
 	}
 

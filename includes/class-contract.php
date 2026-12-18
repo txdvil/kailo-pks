@@ -84,7 +84,17 @@ class Kailo_PKS_Contract {
 				$val = Kailo_PKS_Helpers::today();
 			}
 			if ( 'notice_days' === $key && '' === $val ) {
-				$val = 30;
+				$val = 90;
+			}
+			if ( 'payment_days' === $key && '' === $val ) {
+				$val = 7;
+			}
+			if ( 'fees' === $key && '' === $val && ! Kailo_PKS_Helpers::get( $id, 'token' ) ) {
+				$val = Kailo_PKS_Settings::get( 'default_fees' );
+			}
+			if ( 'client_code' === $key && '' === $val ) {
+				echo '<tr><th>' . esc_html( $label ) . '</th><td><input type="text" class="regular-text" name="kpks[client_code]" value="" placeholder="auto: ' . esc_attr( Kailo_PKS_Settings::get( 'client_code_prefix' ) . str_pad( (string) Kailo_PKS_Settings::get( 'next_client_seq' ), 3, '0', STR_PAD_LEFT ) ) . '"' . ( $locked ? ' disabled' : '' ) . '><p class="description">Existing client? Type its code (Signora = C001, Ladyxara = C002). Leave empty for a new client.</p></td></tr>';
+				continue;
 			}
 			$dis = $locked ? ' disabled' : '';
 			echo '<tr><th><label for="kpks_' . esc_attr( $key ) . '">' . esc_html( $label ) . '</label></th><td>';
@@ -351,12 +361,19 @@ class Kailo_PKS_Contract {
 				}
 				Kailo_PKS_Helpers::set( $post_id, $key, $v );
 			}
-			if ( ! Kailo_PKS_Helpers::get( $post_id, 'contract_number' ) ) {
-				Kailo_PKS_Helpers::set( $post_id, 'contract_number', Kailo_PKS_Settings::next_number( Kailo_PKS_Helpers::get( $post_id, 'contract_date' ) ) );
-			}
 		}
 
 		self::save_client_fields( $post_id, $in, $locked, 'admin:' . wp_get_current_user()->user_login );
+
+		if ( ! $locked ) {
+			$pattern = (string) Kailo_PKS_Settings::get( 'number_pattern' );
+			if ( false !== strpos( $pattern, '{client_code}' ) && ! Kailo_PKS_Helpers::get( $post_id, 'client_code' ) ) {
+				Kailo_PKS_Helpers::set( $post_id, 'client_code', self::code_for_company( Kailo_PKS_Helpers::get( $post_id, 'client_company' ), $post_id ) );
+			}
+			if ( ! Kailo_PKS_Helpers::get( $post_id, 'contract_number' ) ) {
+				Kailo_PKS_Helpers::set( $post_id, 'contract_number', self::unique_number( Kailo_PKS_Settings::next_number( Kailo_PKS_Helpers::get( $post_id, 'contract_date' ), Kailo_PKS_Helpers::get( $post_id, 'client_code' ) ), $post_id ) );
+			}
+		}
 
 		// Keep the post title meaningful.
 		$company = Kailo_PKS_Helpers::get( $post_id, 'client_company' );
@@ -449,6 +466,49 @@ class Kailo_PKS_Contract {
 			}
 		}
 		return array( 'changed' => $changed, 'queued' => $queued );
+	}
+
+	/** Make sure no other contract uses this number: KLO/PKS/C002/2027 → KLO/PKS/C002/2027-2. */
+	public static function unique_number( $num, $exclude_id = 0 ) {
+		$base = $num;
+		for ( $i = 2; $i < 50; $i++ ) {
+			$taken = get_posts( array(
+				'post_type'      => Kailo_PKS_Helpers::CPT,
+				'post_status'    => 'any',
+				'posts_per_page' => 1,
+				'fields'         => 'ids',
+				'post__not_in'   => array( (int) $exclude_id ),
+				'meta_key'       => '_kpks_contract_number',
+				'meta_value'     => $num,
+			) );
+			if ( ! $taken ) {
+				return $num;
+			}
+			$num = $base . '-' . $i;
+		}
+		return $num;
+	}
+
+	/** Reuse the code of an earlier contract with the same client name, else take the next one. */
+	public static function code_for_company( $company, $exclude_id = 0 ) {
+		$company = trim( (string) $company );
+		if ( '' !== $company ) {
+			$found = get_posts( array(
+				'post_type'      => Kailo_PKS_Helpers::CPT,
+				'post_status'    => 'any',
+				'posts_per_page' => 1,
+				'fields'         => 'ids',
+				'post__not_in'   => array( (int) $exclude_id ),
+				'meta_query'     => array(
+					array( 'key' => '_kpks_client_company', 'value' => $company ),
+					array( 'key' => '_kpks_client_code', 'value' => '', 'compare' => '!=' ),
+				),
+			) );
+			if ( $found ) {
+				return Kailo_PKS_Helpers::get( $found[0], 'client_code' );
+			}
+		}
+		return Kailo_PKS_Settings::next_client_code();
 	}
 
 	/* ---------------- Pending change requests ---------------- */
@@ -546,7 +606,7 @@ class Kailo_PKS_Contract {
 				Kailo_PKS_Helpers::set_status( $id, 'cancelled' );
 				break;
 			case 'reset':
-				foreach ( array( 'client_signature', 'client_signed_at', 'client_sign_ip', 'client_sign_ua', 'kailo_signature', 'kailo_signed_at', 'body_snapshot', 'doc_hash' ) as $k ) {
+				foreach ( array( 'client_signature', 'client_signed_at', 'client_sign_ip', 'client_sign_ua', 'kailo_signature', 'kailo_signed_at', 'body_snapshot', 'head_snapshot', 'doc_hash' ) as $k ) {
 					delete_post_meta( $id, '_kpks_' . $k );
 				}
 				delete_post_meta( $id, '_kpks_post_sign_changes' );
@@ -608,7 +668,7 @@ class Kailo_PKS_Contract {
 			'post_status' => 'private',
 			'post_title'  => $src->post_title . ' (renewal)',
 		) );
-		$copy = array_merge( array_keys( Kailo_PKS_Helpers::client_fields() ), array( 'service_scope', 'fees', 'payment_terms', 'special_terms', 'auto_renew', 'notice_days' ) );
+		$copy = array_merge( array_keys( Kailo_PKS_Helpers::client_fields() ), array( 'client_code', 'service_scope', 'fees', 'payment_terms', 'special_terms', 'auto_renew', 'notice_days', 'payment_days' ) );
 		foreach ( $copy as $k ) {
 			Kailo_PKS_Helpers::set( $new, $k, Kailo_PKS_Helpers::get( $id, $k ) );
 		}
@@ -620,7 +680,13 @@ class Kailo_PKS_Contract {
 			Kailo_PKS_Helpers::set( $new, 'end_date', gmdate( 'Y-m-d', strtotime( $start . ' +' . $len . ' months -1 day' ) ) );
 		}
 		Kailo_PKS_Helpers::set( $new, 'contract_date', Kailo_PKS_Helpers::today() );
-		Kailo_PKS_Helpers::set( $new, 'contract_number', Kailo_PKS_Settings::next_number() );
+		$code = Kailo_PKS_Helpers::get( $new, 'client_code' );
+		if ( ! $code && false !== strpos( (string) Kailo_PKS_Settings::get( 'number_pattern' ), '{client_code}' ) ) {
+			$code = self::code_for_company( Kailo_PKS_Helpers::get( $new, 'client_company' ), $new );
+			Kailo_PKS_Helpers::set( $new, 'client_code', $code );
+		}
+		$year_src = Kailo_PKS_Helpers::get( $new, 'start_date' ) ?: '';
+		Kailo_PKS_Helpers::set( $new, 'contract_number', self::unique_number( Kailo_PKS_Settings::next_number( $year_src, $code ), $new ) );
 		Kailo_PKS_Helpers::set( $new, 'token', Kailo_PKS_Helpers::new_token() );
 		Kailo_PKS_Helpers::set( $new, 'status', 'draft' );
 		Kailo_PKS_Helpers::set( $new, 'previous_id', $id );

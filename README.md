@@ -4,7 +4,9 @@ Plugin WordPress untuk Perjanjian Kerja Sama (PKS) Kailo Warehouse Jayapura deng
 
 ## Fitur
 - **Kontrak (menu Kailo PKS)**: ketentuan PKS (nomor otomatis, tanggal, ruang lingkup, tarif, pembayaran, perpanjangan otomatis) + data klien.
-- **Template PKS** yang bisa diedit (Settings → PKS Template) dengan placeholder `{{klien_nama}}`, `{{tanggal_mulai}}`, dst.
+- **Template PKS Jasa Fulfillment & Penggunaan Space Gudang** (19 pasal + Lampiran I & II, berdasarkan PKS Kailo), bisa diedit di Settings → PKS Template dengan placeholder `{{klien_identitas}}`, `{{tanggal_mulai}}`, `{{top_hari}}`, dst.
+- **Nomor PKS** `KLO/PKS/{kode klien}/{tahun}` dengan kode klien permanen (C001, C002, …), otomatis untuk klien baru dan dipakai ulang saat perpanjangan.
+- **Lampiran I (komersial)** per kontrak, diisi otomatis dari default di Settings.
 - **Portal klien** (`/pks/?pks=<token>`): klien membaca draf, mengisi/memperbarui data, lalu tanda tangan elektronik (kotak tanda tangan + ketik nama + OTP email + centang persetujuan).
 - **Dokumen dibekukan saat klien tanda tangan** (snapshot + hash SHA-256). Setelah itu klien hanya bisa memperbarui data kontak; perubahan dicatat.
 - **Tanda tangan Kailo** dari tanda tangan tersimpan atau digambar langsung.

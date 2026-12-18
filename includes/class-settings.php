@@ -6,6 +6,7 @@ class Kailo_PKS_Settings {
 	const OPT = 'kailo_pks_settings';
 
 	public static function init() {
+		self::maybe_migrate();
 		add_action( 'admin_menu', array( __CLASS__, 'menu' ), 20 );
 		add_action( 'admin_post_kailo_pks_save_settings', array( __CLASS__, 'save' ) );
 	}
@@ -13,15 +14,23 @@ class Kailo_PKS_Settings {
 	public static function defaults() {
 		return array(
 			'kailo_name'          => 'Kailo Warehouse',
-			'kailo_legal_name'    => 'Kailo Warehouse Jayapura',
-			'kailo_address'       => 'Jayapura, Papua',
+			'kailo_legal_name'    => 'Kailo Warehouse',
+			'kailo_address'       => '',
 			'kailo_rep_name'      => '',
-			'kailo_rep_title'     => 'Pemilik',
+			'kailo_rep_title'     => 'Pemilik Kailo Warehouse',
+			'kailo_rep_id_number' => '',
+			'doc_title'           => 'PERJANJIAN KERJA SAMA',
+			'doc_subtitle'        => 'JASA FULFILLMENT DAN PENGGUNAAN SPACE GUDANG',
+			'sig_role_kailo'      => 'PIHAK GUDANG',
+			'sig_role_client'     => 'SELLER',
+			'client_code_prefix'  => 'C',
+			'next_client_seq'     => 3,
+			'default_fees'        => Kailo_PKS_Template::default_fees(),
 			'kailo_phone'         => '',
 			'kailo_email'         => get_option( 'admin_email' ),
 			'kailo_npwp'          => '',
 			'city'                => 'Jayapura',
-			'number_pattern'      => '{seq}/PKS-KAILO/{month_roman}/{year}',
+			'number_pattern'      => 'KLO/PKS/{client_code}/{year}',
 			'next_seq'            => 1,
 			'seq_pad'             => 3,
 			'warn_days'           => 30,
@@ -36,6 +45,7 @@ class Kailo_PKS_Settings {
 			'portal_page_id'      => 0,
 			'github_token'        => '',
 			'template'            => Kailo_PKS_Template::default_template(),
+			'schema'              => 2,
 		);
 	}
 
@@ -56,24 +66,62 @@ class Kailo_PKS_Settings {
 		update_option( self::OPT, $opt, false );
 	}
 
+	/**
+	 * v1.1.0: switch untouched v1.0.x defaults to the Kailo fulfillment PKS.
+	 * Anything the user already customised is left alone.
+	 */
+	public static function maybe_migrate() {
+		$opt = get_option( self::OPT, false );
+		if ( ! is_array( $opt ) || ( isset( $opt['schema'] ) && (int) $opt['schema'] >= 2 ) ) {
+			return;
+		}
+		$tpl = (string) ( $opt['template'] ?? '' );
+		if ( '' === trim( $tpl ) || trim( $tpl ) === trim( Kailo_PKS_Template::legacy_default_template() ) || ( false !== strpos( $tpl, 'Perjanjian Kerja Sama layanan pergudangan dan fulfillment' ) && false !== strpos( $tpl, 'Pasal 12<br>Penutup' ) ) ) {
+			$opt['template'] = Kailo_PKS_Template::default_template();
+		}
+		if ( ( $opt['number_pattern'] ?? '' ) === '{seq}/PKS-KAILO/{month_roman}/{year}' ) {
+			$opt['number_pattern'] = 'KLO/PKS/{client_code}/{year}';
+		}
+		if ( ( $opt['kailo_rep_title'] ?? '' ) === 'Pemilik' ) {
+			$opt['kailo_rep_title'] = 'Pemilik Kailo Warehouse';
+		}
+		if ( ( $opt['kailo_address'] ?? '' ) === 'Jayapura, Papua' ) {
+			$opt['kailo_address'] = '';
+		}
+		$opt['schema'] = 2;
+		update_option( self::OPT, $opt, false );
+	}
+
 	public static function maybe_set_defaults() {
 		if ( false === get_option( self::OPT, false ) ) {
 			add_option( self::OPT, self::defaults(), '', false );
 		}
 	}
 
-	/** Generate next PKS number and bump the counter. */
-	public static function next_number( $date = '' ) {
+	/** Next permanent client code (C003, C004, …) and bump the counter. */
+	public static function next_client_code() {
+		$s   = self::all();
+		$seq = max( 1, (int) $s['next_client_seq'] );
+		self::update( 'next_client_seq', $seq + 1 );
+		return $s['client_code_prefix'] . str_pad( (string) $seq, 3, '0', STR_PAD_LEFT );
+	}
+
+	/** Generate the PKS number. {seq} bumps the running counter only when the pattern uses it. */
+	public static function next_number( $date = '', $client_code = '' ) {
 		$s    = self::all();
 		$seq  = max( 1, (int) $s['next_seq'] );
 		$ts   = $date ? strtotime( $date ) : current_time( 'timestamp' );
+		$uses = false !== strpos( $s['number_pattern'], '{seq}' );
 		$num  = strtr( $s['number_pattern'], array(
+			'{client_code}' => $client_code,
 			'{seq}'         => str_pad( (string) $seq, max( 1, (int) $s['seq_pad'] ), '0', STR_PAD_LEFT ),
 			'{month_roman}' => Kailo_PKS_Helpers::roman_month( (int) gmdate( 'n', $ts ) ),
 			'{month}'       => gmdate( 'm', $ts ),
 			'{year}'        => gmdate( 'Y', $ts ),
 		) );
-		self::update( 'next_seq', $seq + 1 );
+		if ( $uses ) {
+			self::update( 'next_seq', $seq + 1 );
+		}
 		return $num;
 	}
 
@@ -125,11 +173,21 @@ class Kailo_PKS_Settings {
 						self::row_text( 'kailo_legal_name', 'Legal name (as written in PKS)', $s );
 						self::row_textarea( 'kailo_address', 'Address', $s );
 						self::row_text( 'kailo_rep_name', 'Signatory name', $s );
-						self::row_text( 'kailo_rep_title', 'Signatory title', $s );
-						self::row_text( 'kailo_phone', 'Phone / WhatsApp', $s );
+						self::row_text( 'kailo_rep_title', 'Signatory title (e.g. Pemilik Kailo Warehouse)', $s );
+						self::row_text( 'kailo_rep_id_number', 'Signatory KTP number', $s );
+						self::row_text( 'kailo_phone', 'Official WhatsApp', $s );
 						self::row_text( 'kailo_email', 'Email', $s );
 						self::row_text( 'kailo_npwp', 'NPWP', $s );
 						self::row_text( 'city', 'City of signing', $s );
+						?>
+					</table>
+					<h2>Document</h2>
+					<table class="form-table">
+						<?php
+						self::row_text( 'doc_title', 'Title', $s );
+						self::row_text( 'doc_subtitle', 'Subtitle', $s );
+						self::row_text( 'sig_role_kailo', 'Role label under PIHAK PERTAMA', $s );
+						self::row_text( 'sig_role_client', 'Role label under PIHAK KEDUA', $s );
 						?>
 					</table>
 					<h2>Kailo signature</h2>
@@ -162,13 +220,25 @@ class Kailo_PKS_Settings {
 						'media_buttons' => false,
 					) );
 					?>
-					<p><label><input type="checkbox" name="reset_template" value="1"> Reset to the built-in default template</label></p>
+					<p><label><input type="checkbox" name="reset_template" value="1"> Reset to the built-in default template (PKS Jasa Fulfillment & Space Gudang)</label></p>
+					<h2>Default commercial terms (Lampiran I) for new contracts</h2>
+					<p class="description">Copied into each new contract, where you can change it per client. Placeholders such as <code>{{tanggal_mulai}}</code> and <code>{{top_hari}}</code> work here too.</p>
+					<?php
+					wp_editor( $s['default_fees'], 'kpks_default_fees', array(
+						'textarea_name' => 'default_fees',
+						'textarea_rows' => 14,
+						'media_buttons' => false,
+					) );
+					?>
+					<p><label><input type="checkbox" name="reset_fees" value="1"> Reset default commercial terms</label></p>
 
 				<?php elseif ( 'workflow' === $tab ) : ?>
 					<h2>Numbering</h2>
 					<table class="form-table">
 						<?php
-						self::row_text( 'number_pattern', 'PKS number pattern', $s, 'Tokens: {seq} {month_roman} {month} {year}' );
+						self::row_text( 'number_pattern', 'PKS number pattern', $s, 'Tokens: {client_code} {seq} {month_roman} {month} {year}. Default: KLO/PKS/{client_code}/{year}' );
+						self::row_text( 'client_code_prefix', 'Client code prefix', $s );
+						self::row_number( 'next_client_seq', 'Next client code number (3 → C003)', $s );
 						self::row_number( 'next_seq', 'Next sequence', $s );
 						self::row_number( 'seq_pad', 'Sequence digits', $s );
 						?>
@@ -257,7 +327,7 @@ class Kailo_PKS_Settings {
 		$opt = self::all();
 		$p   = wp_unslash( $_POST );
 
-		$text = array( 'kailo_name', 'kailo_legal_name', 'kailo_rep_name', 'kailo_rep_title', 'kailo_phone', 'kailo_npwp', 'city', 'number_pattern', 'reminder_days', 'notify_emails', 'github_token' );
+		$text = array( 'kailo_name', 'kailo_legal_name', 'kailo_rep_name', 'kailo_rep_title', 'kailo_rep_id_number', 'kailo_phone', 'kailo_npwp', 'city', 'number_pattern', 'reminder_days', 'notify_emails', 'github_token', 'doc_title', 'doc_subtitle', 'sig_role_kailo', 'sig_role_client', 'client_code_prefix' );
 		foreach ( $text as $k ) {
 			if ( isset( $p[ $k ] ) ) {
 				$opt[ $k ] = sanitize_text_field( $p[ $k ] );
@@ -275,7 +345,7 @@ class Kailo_PKS_Settings {
 		if ( isset( $p['meterai_party'] ) && in_array( $p['meterai_party'], array( 'client', 'kailo', 'both', 'none' ), true ) ) {
 			$opt['meterai_party'] = $p['meterai_party'];
 		}
-		foreach ( array( 'next_seq', 'seq_pad', 'warn_days', 'portal_page_id', 'link_expiry_days' ) as $k ) {
+		foreach ( array( 'next_seq', 'seq_pad', 'warn_days', 'portal_page_id', 'link_expiry_days', 'next_client_seq' ) as $k ) {
 			if ( isset( $p[ $k ] ) ) {
 				$opt[ $k ] = absint( $p[ $k ] );
 			}
@@ -285,7 +355,8 @@ class Kailo_PKS_Settings {
 			$opt['remind_client'] = empty( $p['remind_client'] ) ? 0 : 1;
 		}
 		if ( 'template' === $tab ) {
-			$opt['template'] = ! empty( $p['reset_template'] ) ? Kailo_PKS_Template::default_template() : wp_kses_post( $p['template'] ?? '' );
+			$opt['template']     = ! empty( $p['reset_template'] ) ? Kailo_PKS_Template::default_template() : wp_kses_post( $p['template'] ?? '' );
+			$opt['default_fees'] = ! empty( $p['reset_fees'] ) ? Kailo_PKS_Template::default_fees() : wp_kses_post( $p['default_fees'] ?? '' );
 		}
 		if ( 'company' === $tab ) {
 			if ( ! empty( $p['remove_kailo_signature'] ) ) {
