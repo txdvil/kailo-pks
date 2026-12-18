@@ -66,74 +66,115 @@ class Kailo_PKS_Contract {
 		return in_array( Kailo_PKS_Helpers::status( $post_id ), array( 'client_signed', 'signed', 'final' ), true );
 	}
 
+	/** One labelled field (label above input) for the grid layout. */
+	private static function field( $key, $label, $type, $val, $dis = '', $hint = '', $extra = '' ) {
+		$id = 'kpks_' . $key;
+		$h  = '<div class="kpks-f kpks-f-' . esc_attr( $type ) . '">';
+		if ( 'checkbox' !== $type ) {
+			$h .= '<label for="' . esc_attr( $id ) . '">' . esc_html( $label ) . '</label>';
+		}
+		switch ( $type ) {
+			case 'checkbox':
+				$h .= '<span class="kpks-f-label">' . esc_html( $label ) . '</span><label class="kpks-check"><input type="checkbox" id="' . esc_attr( $id ) . '" name="kpks[' . esc_attr( $key ) . ']" value="1" ' . checked( $val, 1, false ) . $dis . '> ' . esc_html( $hint ) . '</label>';
+				$hint = '';
+				break;
+			case 'textarea':
+				$h .= '<textarea id="' . esc_attr( $id ) . '" name="kpks[' . esc_attr( $key ) . ']" rows="2"' . $dis . '>' . esc_textarea( $val ) . '</textarea>';
+				break;
+			case 'select':
+				$h .= '<select id="' . esc_attr( $id ) . '" name="kpks[' . esc_attr( $key ) . ']"' . $dis . '><option value="">— choose —</option>';
+				foreach ( Kailo_PKS_Helpers::entity_options() as $o ) {
+					$h .= '<option ' . selected( $val, $o, false ) . '>' . esc_html( $o ) . '</option>';
+				}
+				$h .= '</select>';
+				break;
+			case 'number':
+				$h .= '<input type="number" min="0" id="' . esc_attr( $id ) . '" name="kpks[' . esc_attr( $key ) . ']" value="' . esc_attr( $val ) . '"' . $dis . $extra . '>';
+				break;
+			case 'date':
+			case 'email':
+				$h .= '<input type="' . esc_attr( $type ) . '" id="' . esc_attr( $id ) . '" name="kpks[' . esc_attr( $key ) . ']" value="' . esc_attr( $val ) . '"' . $dis . $extra . '>';
+				break;
+			default:
+				$h .= '<input type="text" id="' . esc_attr( $id ) . '" name="kpks[' . esc_attr( $key ) . ']" value="' . esc_attr( $val ) . '"' . $dis . $extra . '>';
+		}
+		if ( $hint ) {
+			$h .= '<p class="kpks-hint">' . $hint . '</p>';
+		}
+		return $h . '</div>';
+	}
+
+	private static function editor( $key, $val, $locked, $rows ) {
+		if ( $locked ) {
+			echo '<div class="kpks-readonly">' . ( '' !== trim( (string) $val ) ? wp_kses_post( wpautop( $val ) ) : '<em>—</em>' ) . '</div>';
+			return;
+		}
+		wp_editor( $val, 'kpks_' . $key, array(
+			'textarea_name' => 'kpks[' . $key . ']',
+			'textarea_rows' => $rows,
+			'media_buttons' => false,
+			'teeny'         => false,
+			'quicktags'     => true,
+		) );
+	}
+
 	public static function box_contract( $post ) {
 		wp_nonce_field( 'kpks_save', 'kpks_nonce' );
 		$id     = $post->ID;
 		$locked = self::locked( $id );
+		$dis    = $locked ? ' disabled' : '';
+		$g      = function ( $k, $d = '' ) use ( $id ) {
+			$v = Kailo_PKS_Helpers::get( $id, $k );
+			return '' === (string) $v ? $d : $v;
+		};
 		if ( $locked ) {
 			echo '<div class="notice notice-warning inline"><p>The client has signed. Terms are frozen in the signed document. To change terms, create an addendum or a new PKS (use “Duplicate as new PKS”).</p></div>';
 		}
-		if ( ! Kailo_PKS_Helpers::get( $id, 'contract_number' ) && 'auto-draft' !== $post->post_status ) {
-			echo '<p class="description">Leave the PKS number empty to auto-generate it on save.</p>';
+		$next_code = Kailo_PKS_Settings::get( 'client_code_prefix' ) . str_pad( (string) Kailo_PKS_Settings::get( 'next_client_seq' ), 3, '0', STR_PAD_LEFT );
+		$notice    = (int) $g( 'notice_days', 90 );
+		$fees      = $g( 'fees' );
+		if ( '' === $fees && ! Kailo_PKS_Helpers::get( $id, 'token' ) ) {
+			$fees = Kailo_PKS_Settings::get( 'default_fees' );
 		}
-		echo '<table class="form-table kpks-form">';
-		foreach ( Kailo_PKS_Helpers::contract_fields() as $key => $f ) {
-			list( $label, $type ) = $f;
-			$val = Kailo_PKS_Helpers::get( $id, $key );
-			if ( 'contract_date' === $key && ! $val ) {
-				$val = Kailo_PKS_Helpers::today();
-			}
-			if ( 'notice_days' === $key && '' === $val ) {
-				$val = 90;
-			}
-			if ( 'payment_days' === $key && '' === $val ) {
-				$val = 7;
-			}
-			if ( 'fees' === $key && '' === $val && ! Kailo_PKS_Helpers::get( $id, 'token' ) ) {
-				$val = Kailo_PKS_Settings::get( 'default_fees' );
-			}
-			if ( 'client_code' === $key && '' === $val ) {
-				echo '<tr><th>' . esc_html( $label ) . '</th><td><input type="text" class="regular-text" name="kpks[client_code]" value="" placeholder="auto: ' . esc_attr( Kailo_PKS_Settings::get( 'client_code_prefix' ) . str_pad( (string) Kailo_PKS_Settings::get( 'next_client_seq' ), 3, '0', STR_PAD_LEFT ) ) . '"' . ( $locked ? ' disabled' : '' ) . '><p class="description">Existing client? Type its code (Signora = C001, Ladyxara = C002). Leave empty for a new client.</p></td></tr>';
-				continue;
-			}
-			$dis = $locked ? ' disabled' : '';
-			echo '<tr><th><label for="kpks_' . esc_attr( $key ) . '">' . esc_html( $label ) . '</label></th><td>';
-			switch ( $type ) {
-				case 'textarea':
-					if ( $locked ) {
-						echo '<div class="kpks-readonly">' . wp_kses_post( wpautop( $val ) ) . '</div>';
-					} else {
-						wp_editor( $val, 'kpks_' . $key, array(
-							'textarea_name' => 'kpks[' . $key . ']',
-							'textarea_rows' => 5,
-							'media_buttons' => false,
-							'teeny'         => true,
-							'quicktags'     => true,
-						) );
-					}
-					break;
-				case 'checkbox':
-					echo '<label><input type="checkbox" name="kpks[' . esc_attr( $key ) . ']" value="1" ' . checked( $val, 1, false ) . $dis . '> Renew automatically unless either party gives notice</label>';
-					break;
-				case 'date':
-					echo '<input type="date" id="kpks_' . esc_attr( $key ) . '" name="kpks[' . esc_attr( $key ) . ']" value="' . esc_attr( $val ) . '"' . $dis . '>';
-					if ( 'end_date' === $key ) {
-						echo ' <span class="kpks-quick-end">';
-						foreach ( array( 6, 12, 24 ) as $m ) {
-							echo '<button type="button" class="button button-small" data-months="' . esc_attr( $m ) . '"' . $dis . '>+' . esc_html( $m ) . ' months</button> ';
-						}
-						echo '</span>';
-					}
-					break;
-				case 'number':
-					echo '<input type="number" min="0" class="small-text" id="kpks_' . esc_attr( $key ) . '" name="kpks[' . esc_attr( $key ) . ']" value="' . esc_attr( $val ) . '"' . $dis . '>';
-					break;
-				default:
-					echo '<input type="text" class="regular-text" id="kpks_' . esc_attr( $key ) . '" name="kpks[' . esc_attr( $key ) . ']" value="' . esc_attr( $val ) . '"' . $dis . '>';
-			}
-			echo '</td></tr>';
+
+		echo '<div class="kpks-box">';
+
+		echo '<div class="kpks-sec"><h3 class="kpks-sec-title"><span>1</span> Number & dates</h3><div class="kpks-fields">';
+		echo self::field( 'client_code', 'Client code', 'text', $g( 'client_code' ), $dis, 'Existing client: type its code (Signora <code>C001</code>, Ladyxara <code>C002</code>). New client: leave empty → <code>' . esc_html( $next_code ) . '</code>.', ' placeholder="auto: ' . esc_attr( $next_code ) . '"' ); // phpcs:ignore
+		echo self::field( 'contract_number', 'PKS number', 'text', $g( 'contract_number' ), $dis, $g( 'contract_number' ) ? '' : 'Leave empty: generated on save.', ' placeholder="auto"' ); // phpcs:ignore
+		echo self::field( 'contract_date', 'Agreement date', 'date', $g( 'contract_date', Kailo_PKS_Helpers::today() ), $dis ); // phpcs:ignore
+		echo self::field( 'start_date', 'Start date', 'date', $g( 'start_date' ), $dis ); // phpcs:ignore
+		$quick = '<span class="kpks-quick-end">Quick: ';
+		foreach ( array( 6, 12, 24 ) as $m ) {
+			$quick .= '<button type="button" class="button button-small" data-months="' . esc_attr( $m ) . '"' . $dis . '>' . esc_html( $m ) . ' months</button> ';
 		}
-		echo '</table>';
+		$quick .= '</span>';
+		echo self::field( 'end_date', 'End date', 'date', $g( 'end_date' ), $dis, $quick ); // phpcs:ignore
+		echo self::field( 'auto_renew', 'Renewal', 'checkbox', $g( 'auto_renew' ), $dis, 'Renew automatically' ); // phpcs:ignore
+		echo self::field( 'notice_days', 'Non-renewal notice (days)', 'number', $notice, $dis, '<span class="kpks-notice-text"></span>' ); // phpcs:ignore
+		echo self::field( 'payment_days', 'Invoice payment term (working days)', 'number', $g( 'payment_days', 7 ), $dis, 'Used in Pasal 6 and Lampiran I.' ); // phpcs:ignore
+		echo '</div></div>';
+
+		echo '<div class="kpks-sec"><h3 class="kpks-sec-title"><span>2</span> Commercial terms – Lampiran I</h3>';
+		echo '<p class="kpks-hint">Pre-filled from Settings → PKS Template. Change the rates for this client here. <code>{{tanggal_mulai}}</code>, <code>{{tanggal_berakhir}}</code> and <code>{{top_hari}}</code> are filled in automatically.</p>';
+		self::editor( 'fees', $fees, $locked, 16 );
+		echo '</div>';
+
+		echo '<div class="kpks-sec"><h3 class="kpks-sec-title"><span>3</span> Special terms <small>(optional)</small></h3>';
+		echo '<p class="kpks-hint">Shown under Lampiran I with the heading “Ketentuan Khusus”. Leave empty if there are none.</p>';
+		self::editor( 'special_terms', $g( 'special_terms' ), $locked, 5 );
+		echo '</div>';
+
+		$adv_open = ( '' !== trim( (string) $g( 'service_scope' ) ) || '' !== trim( (string) $g( 'payment_terms' ) ) ) ? ' open' : '';
+		echo '<details class="kpks-sec kpks-adv"' . $adv_open . '><summary>Advanced: extra notes for custom templates</summary>';
+		echo '<p class="kpks-hint">Only needed if your template uses <code>{{ruang_lingkup}}</code> or <code>{{ketentuan_pembayaran}}</code>. The default template does not.</p>';
+		echo '<h4>Extra scope notes</h4>';
+		self::editor( 'service_scope', $g( 'service_scope' ), $locked, 4 );
+		echo '<h4>Extra payment notes</h4>';
+		self::editor( 'payment_terms', $g( 'payment_terms' ), $locked, 4 );
+		echo '</details>';
+
+		echo '</div>';
 	}
 
 	public static function box_client( $post ) {
@@ -157,30 +198,41 @@ class Kailo_PKS_Contract {
 			echo '<div class="notice notice-warning inline"><p><strong>The client email was entered via the portal link, not by Kailo.</strong> The signing code (OTP) goes to this address. Confirm it really belongs to the client before you countersign.</p></div>';
 		}
 		if ( $locked ) {
-			echo '<p class="description">Legal identity fields are frozen after signing. The address can still be updated by the client (logged). Changes to email, phone and bank account requested by the client need your approval. Changes you make here apply directly and are logged; they do not alter the signed document.</p>';
+			echo '<p class="kpks-hint">Legal identity fields are frozen after signing. The address can still be updated by the client (logged). Changes to email, phone and bank account requested by the client need your approval. Changes you make here apply directly and are logged; they do not alter the signed document.</p>';
 		} else {
-			echo '<p class="description">Fill in the client email yourself before sharing the link: once set, the client cannot change it (the signing code is sent there).</p>';
+			echo '<p class="kpks-hint">You can fill in what you already know; the client completes the rest via the portal link. <strong>Fill in the client email yourself</strong> before sharing the link: once set, the client cannot change it (the signing code is sent there). * = required before the client can sign.</p>';
 		}
-		echo '<table class="form-table kpks-form">';
-		foreach ( $fields as $key => $f ) {
-			list( $label, $type, $required, $editable_after ) = $f;
-			$val = Kailo_PKS_Helpers::get( $id, $key );
-			$dis = ( $locked && ! $editable_after ) ? ' disabled' : '';
-			echo '<tr><th><label for="kpks_' . esc_attr( $key ) . '">' . esc_html( $label ) . ( $required ? ' *' : '' ) . '</label></th><td>';
-			if ( 'textarea' === $type ) {
-				echo '<textarea class="large-text" rows="2" id="kpks_' . esc_attr( $key ) . '" name="kpks[' . esc_attr( $key ) . ']"' . $dis . '>' . esc_textarea( $val ) . '</textarea>';
-			} elseif ( 'select' === $type ) {
-				echo '<select id="kpks_' . esc_attr( $key ) . '" name="kpks[' . esc_attr( $key ) . ']"' . $dis . '><option value="">—</option>';
-				foreach ( Kailo_PKS_Helpers::entity_options() as $o ) {
-					echo '<option ' . selected( $val, $o, false ) . '>' . esc_html( $o ) . '</option>';
+		$groups = array(
+			'Business'                 => array( 'client_entity', 'client_company', 'client_npwp', 'client_nib', 'client_address' ),
+			'Signatory'                => array( 'client_pic_name', 'client_pic_title', 'client_id_number' ),
+			'Contact (for notices & signing code)' => array( 'client_phone', 'client_email' ),
+			'Bank account (optional)'  => array( 'client_bank_name', 'client_bank_account', 'client_bank_holder' ),
+		);
+		$n = 0;
+		echo '<div class="kpks-box">';
+		foreach ( $groups as $title => $keys ) {
+			echo '<div class="kpks-sec"><h3 class="kpks-sec-title"><span>' . esc_html( chr( 65 + $n++ ) ) . '</span> ' . esc_html( $title ) . '</h3><div class="kpks-fields">';
+			foreach ( $keys as $key ) {
+				list( $label, $type, $required, $editable_after ) = $fields[ $key ];
+				$dis   = ( $locked && ! $editable_after ) ? ' disabled' : '';
+				$label = preg_replace( '/\s*\(.*\)$/', '', $label ) . ( $required ? ' *' : '' );
+				$hint  = '';
+				if ( 'client_entity' === $key ) {
+					$hint = 'Perorangan = individual brand owner (like Ladyxara).';
+				} elseif ( 'client_pic_title' === $key ) {
+					$hint = 'e.g. Pemilik, Direktur';
+				} elseif ( 'client_address' === $key ) {
+					$hint = '';
 				}
-				echo '</select>';
-			} else {
-				echo '<input type="' . esc_attr( 'tel' === $type ? 'text' : $type ) . '" class="regular-text" id="kpks_' . esc_attr( $key ) . '" name="kpks[' . esc_attr( $key ) . ']" value="' . esc_attr( $val ) . '"' . $dis . '>';
+				$html = self::field( $key, $label, 'tel' === $type ? 'text' : $type, Kailo_PKS_Helpers::get( $id, $key ), $dis, $hint );
+				if ( 'client_address' === $key ) {
+					$html = str_replace( 'class="kpks-f ', 'class="kpks-f kpks-wide ', $html );
+				}
+				echo $html; // phpcs:ignore
 			}
-			echo '</td></tr>';
+			echo '</div></div>';
 		}
-		echo '</table>';
+		echo '</div>';
 		if ( is_array( $changes ) && $changes ) {
 			echo '<h4>Data changes after signing</h4><table class="widefat striped"><thead><tr><th>Time</th><th>Field</th><th>Old</th><th>New</th><th>By</th></tr></thead><tbody>';
 			foreach ( array_reverse( $changes ) as $c ) {

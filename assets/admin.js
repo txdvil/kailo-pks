@@ -24,4 +24,14 @@
 			end.value = d.toISOString().slice(0, 10);
 		}
 	});
+	// Live hint: notice days → "3 (tiga) bulan"
+	function noticeText() {
+		var inp = document.getElementById('kpks_notice_days');
+		var out = document.querySelector('.kpks-notice-text');
+		if (!inp || !out) return;
+		var d = parseInt(inp.value, 10) || 0;
+		out.textContent = d >= 30 && d % 30 === 0 ? '= ' + (d / 30) + ' bulan in the PKS' : '= ' + d + ' hari in the PKS';
+	}
+	document.addEventListener('input', function (e) { if (e.target && e.target.id === 'kpks_notice_days') noticeText(); });
+	if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', noticeText); else noticeText();
 })();
