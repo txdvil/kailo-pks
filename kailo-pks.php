@@ -3,7 +3,7 @@
  * Plugin Name:       Kailo PKS – Perjanjian Kerja Sama Klien
  * Plugin URI:        https://github.com/txdvil/kailo-pks
  * Description:       Draft & preview PKS Kailo Warehouse, portal klien untuk mengisi/memperbarui data dan tanda tangan elektronik, PDF final dengan alur e-Meterai, serta pemantauan masa berlaku kontrak.
- * Version:           1.1.1
+ * Version:           1.1.2
  * Requires at least: 6.0
  * Requires PHP:      7.4
  * Author:            Kailo Warehouse Jayapura
@@ -14,7 +14,7 @@
 
 defined( 'ABSPATH' ) || exit;
 
-define( 'KAILO_PKS_VERSION', '1.1.1' );
+define( 'KAILO_PKS_VERSION', '1.1.2' );
 define( 'KAILO_PKS_FILE', __FILE__ );
 define( 'KAILO_PKS_DIR', plugin_dir_path( __FILE__ ) );
 define( 'KAILO_PKS_URL', plugin_dir_url( __FILE__ ) );

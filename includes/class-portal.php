@@ -472,12 +472,12 @@ class Kailo_PKS_Portal {
 			);
 		}
 		$h  = '<div class="kpks-guide" data-key="kpks_guide_' . (int) $id . ( $signed ? '_s' : '' ) . '" hidden role="dialog" aria-modal="true" aria-label="Panduan PKS">';
-		$h .= '<div class="kpks-guide-box"><button type="button" class="kpks-guide-x" aria-label="Tutup">×</button>';
+		$h .= '<div class="kpks-guide-box"><button type="button" class="kpks-guide-x" aria-label="Tutup">&times;</button>';
 		foreach ( $steps as $i => $st ) {
 			$h .= '<div class="kpks-guide-step"' . ( $i ? ' hidden' : '' ) . '><div class="kpks-guide-ico">' . $st[0] . '</div><h3>' . esc_html( $st[1] ) . '</h3><p>' . wp_kses_post( $st[2] ) . '</p></div>';
 		}
 		$h .= '<div class="kpks-guide-nav"><div class="kpks-guide-dots">' . str_repeat( '<span></span>', count( $steps ) ) . '</div>';
-		$h .= '<div><button type="button" class="kpks-link kpks-guide-prev" hidden>Kembali</button> <button type="button" class="kpks-btn kpks-guide-next">Lanjut</button></div></div>';
+		$h .= '<div class="kpks-guide-btns"><button type="button" class="kpks-link kpks-guide-prev" hidden>Kembali</button><button type="button" class="kpks-btn kpks-guide-next">Lanjut</button></div></div>';
 		$h .= '</div></div>';
 		return $h;
 	}

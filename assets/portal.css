@@ -66,3 +66,28 @@
 .kpks-guide-dots span{display:inline-block;width:8px;height:8px;border-radius:50%;background:#dcdcde;margin-right:5px}
 .kpks-guide-dots span.on{background:#0b5d4b;width:20px;border-radius:4px}
 .kpks-guide-open{display:inline-block;margin:4px 0 0}
+
+/* ---- v1.1.2: shield buttons from theme styles ---- */
+.kpks-portal button,.kpks-guide button,.kpks-portal a.kpks-btn{
+	all:unset;box-sizing:border-box!important;display:inline-flex!important;align-items:center!important;justify-content:center!important;gap:6px!important;
+	font-family:system-ui,-apple-system,"Segoe UI",Roboto,Arial,sans-serif!important;font-size:15px!important;font-weight:600!important;line-height:1.3!important;
+	letter-spacing:normal!important;text-transform:none!important;text-decoration:none!important;text-shadow:none!important;box-shadow:none!important;
+	min-width:0!important;min-height:0!important;width:auto!important;height:auto!important;margin:0!important;cursor:pointer!important;
+	border-radius:8px!important;border:0!important;transition:filter .15s!important;-webkit-appearance:none!important;appearance:none!important}
+.kpks-portal .kpks-btn,.kpks-guide .kpks-btn{background:#0b5d4b!important;color:#fff!important;padding:11px 20px!important}
+.kpks-portal .kpks-btn:hover,.kpks-guide .kpks-btn:hover{filter:brightness(1.1)!important;background:#0b5d4b!important;color:#fff!important}
+.kpks-portal .kpks-btn-light{background:#fff!important;color:#0b5d4b!important;border:1.5px solid #0b5d4b!important}
+.kpks-portal .kpks-btn-big{display:flex!important;width:100%!important;padding:14px!important;font-size:17px!important;margin-top:8px!important}
+.kpks-portal .kpks-link,.kpks-guide .kpks-link{background:transparent!important;color:#0b5d4b!important;padding:8px 6px!important;font-weight:500!important;font-size:14px!important;text-decoration:underline!important}
+.kpks-guide .kpks-guide-x{position:absolute!important;top:10px!important;right:12px!important;width:34px!important;height:34px!important;padding:0!important;border-radius:50%!important;background:#f0f0f1!important;color:#50575e!important;font-size:22px!important;font-weight:400!important;line-height:1!important}
+.kpks-guide .kpks-guide-x:hover{background:#dcdcde!important}
+.kpks-guide [hidden],.kpks-portal [hidden]{display:none!important}
+.kpks-guide .kpks-guide-box{text-align:left!important}
+.kpks-guide .kpks-guide-step h3{font-size:20px!important;line-height:1.3!important;margin:0 0 10px!important;padding:0!important;text-transform:none!important;letter-spacing:normal!important;color:#1d2327!important}
+.kpks-guide .kpks-guide-step p{font-size:15px!important;line-height:1.6!important;color:#1d2327!important;margin:0!important}
+.kpks-guide .kpks-guide-nav{display:flex!important;flex-wrap:nowrap!important;justify-content:space-between!important;align-items:center!important;gap:12px!important;margin-top:22px!important;padding-top:16px!important;border-top:1px solid #f0f0f1!important}
+.kpks-guide .kpks-guide-dots{display:flex!important;flex-wrap:nowrap!important;gap:5px!important;flex:0 0 auto!important}
+.kpks-guide .kpks-guide-dots span{display:block!important;width:8px!important;height:8px!important;margin:0!important;border-radius:4px!important;background:#dcdcde!important}
+.kpks-guide .kpks-guide-dots span.on{width:20px!important;background:#0b5d4b!important}
+.kpks-guide .kpks-guide-btns{display:flex!important;flex-wrap:nowrap!important;align-items:center!important;gap:8px!important;flex:0 0 auto!important}
+@media (max-width:420px){.kpks-guide .kpks-guide-box{padding:24px 18px 18px!important}.kpks-guide .kpks-btn{padding:10px 16px!important}}
