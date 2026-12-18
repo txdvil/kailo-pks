@@ -252,7 +252,7 @@ class Kailo_PKS_Contract {
 		echo '<a class="button" target="_blank" href="' . esc_url( self::action_url( $id, 'pdf' ) ) . '">Download PDF (current)</a> ';
 		echo '<a class="button" target="_blank" href="' . esc_url( Kailo_PKS_Helpers::portal_url( $id ) ) . '">Open client portal</a>';
 		echo '</p>';
-		echo '<div class="kpks-preview-frame"><style>' . Kailo_PKS_Template::css() . '</style>' . Kailo_PKS_Template::document( $id, true ) . '</div>'; // phpcs:ignore
+		echo '<div class="kpks-preview-frame"><style>' . Kailo_PKS_Template::css() . '</style>' . str_replace( '<div class="kpks-doc">', '<div class="kpks-doc">' . Kailo_PKS_Template::web_letterhead(), Kailo_PKS_Template::document( $id, true ) ) . '</div>'; // phpcs:ignore
 	}
 
 	public static function box_log( $post ) {
@@ -755,7 +755,12 @@ class Kailo_PKS_Contract {
 		if ( $s['kailo_email'] ) {
 			$headers[] = 'Reply-To: ' . $s['kailo_name'] . ' <' . $s['kailo_email'] . '>';
 		}
-		$body = '<div style="font-family:Arial,sans-serif;font-size:14px;line-height:1.6;color:#222;max-width:560px">' . $html . '<p style="color:#888;font-size:12px;margin-top:24px">' . esc_html( $s['kailo_legal_name'] ) . ' · ' . esc_html( $s['kailo_address'] ) . '</p></div>';
+		$dark  = Kailo_PKS_Helpers::hex( $s['brand_dark'], '#282828' );
+		$brand = Kailo_PKS_Helpers::hex( $s['brand_color'], '#f7680f' );
+		$top   = '<div style="background:' . $dark . ';border-bottom:4px solid ' . $brand . ';padding:14px 18px;border-radius:8px 8px 0 0">'
+			. ( $s['logo_url'] ? '<img src="' . esc_url( $s['logo_url'] ) . '" alt="' . esc_attr( $s['kailo_name'] ) . '" style="max-height:40px;display:block">' : '<strong style="color:' . $brand . ';font-size:16px;letter-spacing:1px">' . esc_html( strtoupper( $s['kailo_name'] ) ) . '</strong>' )
+			. '</div>';
+		$body = '<div style="font-family:Arial,sans-serif;font-size:14px;line-height:1.6;color:#222;max-width:560px">' . $top . '<div style="padding:4px 4px 0">' . $html . '<p style="color:#888;font-size:12px;margin-top:24px">' . esc_html( $s['kailo_legal_name'] ) . ' · ' . esc_html( $s['kailo_address'] ) . '</p></div></div>';
 		return wp_mail( $to, $subject, $body, $headers );
 	}
 
@@ -771,7 +776,7 @@ class Kailo_PKS_Contract {
 			'<p>Yth. ' . esc_html( $name ?: 'Bapak/Ibu' ) . ',</p>'
 			. '<p>Berikut draf Perjanjian Kerja Sama (PKS) nomor <strong>' . esc_html( Kailo_PKS_Helpers::get( $id, 'contract_number' ) ) . '</strong> dengan ' . esc_html( $s['kailo_legal_name'] ) . '.</p>'
 			. '<p>Melalui tautan di bawah, Anda dapat membaca draf, melengkapi atau memperbarui data perusahaan, lalu menandatangani secara elektronik.</p>'
-			. '<p><a href="' . esc_url( $link ) . '" style="display:inline-block;background:#0b5d4b;color:#fff;padding:10px 18px;border-radius:6px;text-decoration:none">Buka PKS</a></p>'
+			. '<p><a href="' . esc_url( $link ) . '" style="display:inline-block;background:' . esc_attr( Kailo_PKS_Helpers::shade( Kailo_PKS_Helpers::hex( Kailo_PKS_Settings::get( 'brand_color' ), '#f7680f' ), -0.12 ) ) . ';color:#fff;font-weight:bold;padding:10px 18px;border-radius:6px;text-decoration:none">Buka PKS</a></p>'
 			. '<p style="font-size:12px;color:#666">Tautan ini bersifat pribadi. Jangan diteruskan ke pihak lain.</p>' );
 		if ( $ok ) {
 			Kailo_PKS_Helpers::log( $id, 'Signing link emailed to ' . $to );
@@ -794,7 +799,7 @@ class Kailo_PKS_Contract {
 			. '<p>PKS nomor <strong>' . esc_html( Kailo_PKS_Helpers::get( $id, 'contract_number' ) ) . '</strong> telah ditandatangani kedua pihak' . ( $final ? ' dan dibubuhi e-Meterai' : '' ) . '. Masa berlaku: '
 			. esc_html( Kailo_PKS_Helpers::date_id( Kailo_PKS_Helpers::get( $id, 'start_date' ) ) ) . ' s.d. ' . esc_html( Kailo_PKS_Helpers::date_id( Kailo_PKS_Helpers::get( $id, 'end_date' ) ) ) . '.</p>'
 			. '<p>Dokumen dapat diunduh kapan saja melalui tautan berikut:</p>'
-			. '<p><a href="' . esc_url( Kailo_PKS_Helpers::portal_url( $id ) ) . '" style="display:inline-block;background:#0b5d4b;color:#fff;padding:10px 18px;border-radius:6px;text-decoration:none">Lihat & unduh PKS</a></p>'
+			. '<p><a href="' . esc_url( Kailo_PKS_Helpers::portal_url( $id ) ) . '" style="display:inline-block;background:' . esc_attr( Kailo_PKS_Helpers::shade( Kailo_PKS_Helpers::hex( Kailo_PKS_Settings::get( 'brand_color' ), '#f7680f' ), -0.12 ) ) . ';color:#fff;font-weight:bold;padding:10px 18px;border-radius:6px;text-decoration:none">Lihat & unduh PKS</a></p>'
 			. '<p>Terima kasih atas kepercayaan Anda kepada ' . esc_html( $s['kailo_name'] ) . '.</p>' );
 		if ( $ok ) {
 			Kailo_PKS_Helpers::log( $id, 'Final PKS notification emailed to ' . $to );

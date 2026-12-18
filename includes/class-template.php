@@ -247,6 +247,16 @@ class Kailo_PKS_Template {
 	 * Full document HTML (body + signatures). After the client signs, the body is frozen
 	 * (snapshot) so later data edits never change what was signed.
 	 */
+	/** Letterhead header for on-screen previews (PDF uses fixed images instead). */
+	public static function web_letterhead() {
+		if ( ! Kailo_PKS_Settings::get( 'letterhead' ) ) {
+			return '';
+		}
+		$hid = (int) Kailo_PKS_Settings::get( 'letterhead_header_id' );
+		$url = $hid ? wp_get_attachment_url( $hid ) : KAILO_PKS_URL . 'assets/letterhead-header.png';
+		return '<img class="kpks-lh-web" src="' . esc_url( $url ) . '" alt="">';
+	}
+
 	public static function document( $post_id, $mark_missing = true ) {
 		$s        = Kailo_PKS_Settings::all();
 		$snapshot = Kailo_PKS_Helpers::get( $post_id, 'body_snapshot' );

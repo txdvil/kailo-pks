@@ -19,6 +19,12 @@ class Kailo_PKS_Settings {
 			'kailo_rep_name'      => '',
 			'kailo_rep_title'     => 'Pemilik Kailo Warehouse',
 			'kailo_rep_id_number' => '',
+			'letterhead'          => 1,
+			'letterhead_header_id' => 0,
+			'letterhead_footer_id' => 0,
+			'brand_color'         => '#f7680f',
+			'brand_dark'          => '#282828',
+			'logo_url'            => '',
 			'doc_title'           => 'PERJANJIAN KERJA SAMA',
 			'doc_subtitle'        => 'JASA FULFILLMENT DAN PENGGUNAAN SPACE GUDANG',
 			'sig_role_kailo'      => 'PIHAK GUDANG',
@@ -181,6 +187,24 @@ class Kailo_PKS_Settings {
 						self::row_text( 'city', 'City of signing', $s );
 						?>
 					</table>
+					<h2>Branding (client portal & emails)</h2>
+					<table class="form-table">
+						<tr><th><label for="brand_color">Brand colour</label></th><td><input type="color" id="brand_color" name="brand_color" value="<?php echo esc_attr( $s['brand_color'] ); ?>"> <code><?php echo esc_html( $s['brand_color'] ); ?></code><p class="description">Kailo orange is #f7680f. Buttons use a slightly darker shade so white text stays readable.</p></td></tr>
+						<tr><th><label for="brand_dark">Header colour</label></th><td><input type="color" id="brand_dark" name="brand_dark" value="<?php echo esc_attr( $s['brand_dark'] ); ?>"> <code><?php echo esc_html( $s['brand_dark'] ); ?></code></td></tr>
+						<tr><th><label for="logo_url">Logo URL</label></th><td><input type="url" class="regular-text" id="logo_url" name="logo_url" value="<?php echo esc_attr( $s['logo_url'] ); ?>" placeholder="https://…/logo-kailo.png"> <button type="button" class="button kpks-pick-logo">Choose from Media</button>
+							<?php if ( $s['logo_url'] ) : ?><p><img src="<?php echo esc_url( $s['logo_url'] ); ?>" alt="" style="max-height:60px;background:<?php echo esc_attr( $s['brand_dark'] ); ?>;padding:8px;border-radius:6px"></p><?php endif; ?>
+							<p class="description">Shown on the dark header of the client portal and emails. A white/transparent logo (like on your website) looks best.</p></td></tr>
+					</table>
+					<h2>Letterhead (kop surat) on the PDF</h2>
+					<table class="form-table">
+						<tr><th>Use letterhead</th><td><label><input type="checkbox" name="letterhead" value="1" <?php checked( $s['letterhead'] ); ?>> Print the Kailo letterhead (orange header with logo, address footer) on every PDF page</label>
+							<p><img src="<?php echo esc_url( $s['letterhead_header_id'] ? wp_get_attachment_url( $s['letterhead_header_id'] ) : KAILO_PKS_URL . 'assets/letterhead-header.png' ); ?>" alt="" style="max-width:420px;border:1px solid #ddd"><br>
+							<img src="<?php echo esc_url( $s['letterhead_footer_id'] ? wp_get_attachment_url( $s['letterhead_footer_id'] ) : KAILO_PKS_URL . 'assets/letterhead-footer.png' ); ?>" alt="" style="max-width:420px;border:1px solid #ddd;margin-top:6px"></p></td></tr>
+						<tr><th>Replace images (optional)</th><td>
+							Header image ID <input type="number" min="0" class="small-text" name="letterhead_header_id" value="<?php echo esc_attr( $s['letterhead_header_id'] ); ?>">
+							Footer image ID <input type="number" min="0" class="small-text" name="letterhead_footer_id" value="<?php echo esc_attr( $s['letterhead_footer_id'] ); ?>">
+							<p class="description">Leave 0 to use the built-in Kailo letterhead (from “Kailo_Raizen_Jan_2026”). To change it, upload full-width PNGs (A4 width) to Media and enter their attachment IDs.</p></td></tr>
+					</table>
 					<h2>Document</h2>
 					<table class="form-table">
 						<?php
@@ -339,13 +363,21 @@ class Kailo_PKS_Settings {
 		if ( isset( $p['kailo_address'] ) ) {
 			$opt['kailo_address'] = sanitize_textarea_field( $p['kailo_address'] );
 		}
+		foreach ( array( 'brand_color' => '#f7680f', 'brand_dark' => '#282828' ) as $ck => $cd ) {
+			if ( isset( $p[ $ck ] ) ) {
+				$opt[ $ck ] = Kailo_PKS_Helpers::hex( $p[ $ck ], $cd );
+			}
+		}
+		if ( isset( $p['logo_url'] ) ) {
+			$opt['logo_url'] = esc_url_raw( $p['logo_url'] );
+		}
 		if ( isset( $p['meterai_url'] ) ) {
 			$opt['meterai_url'] = esc_url_raw( $p['meterai_url'] );
 		}
 		if ( isset( $p['meterai_party'] ) && in_array( $p['meterai_party'], array( 'client', 'kailo', 'both', 'none' ), true ) ) {
 			$opt['meterai_party'] = $p['meterai_party'];
 		}
-		foreach ( array( 'next_seq', 'seq_pad', 'warn_days', 'portal_page_id', 'link_expiry_days', 'next_client_seq' ) as $k ) {
+		foreach ( array( 'next_seq', 'seq_pad', 'warn_days', 'portal_page_id', 'link_expiry_days', 'next_client_seq', 'letterhead_header_id', 'letterhead_footer_id' ) as $k ) {
 			if ( isset( $p[ $k ] ) ) {
 				$opt[ $k ] = absint( $p[ $k ] );
 			}
@@ -359,6 +391,7 @@ class Kailo_PKS_Settings {
 			$opt['default_fees'] = ! empty( $p['reset_fees'] ) ? Kailo_PKS_Template::default_fees() : wp_kses_post( $p['default_fees'] ?? '' );
 		}
 		if ( 'company' === $tab ) {
+			$opt['letterhead'] = empty( $p['letterhead'] ) ? 0 : 1;
 			if ( ! empty( $p['remove_kailo_signature'] ) ) {
 				$opt['kailo_signature'] = '';
 			} elseif ( ! empty( $p['kailo_signature'] ) ) {

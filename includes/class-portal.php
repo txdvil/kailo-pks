@@ -290,7 +290,7 @@ class Kailo_PKS_Portal {
 
 		$s = Kailo_PKS_Settings::all();
 		if ( self::link_expired( $id ) ) {
-			return '<div class="kpks-portal"><div class="kpks-card kpks-top"><div class="kpks-brand">' . esc_html( $s['kailo_name'] ) . '</div><h2>Tautan sudah kedaluwarsa</h2><p>Demi keamanan, tautan PKS nomor <strong>' . esc_html( Kailo_PKS_Helpers::get( $id, 'contract_number' ) ) . '</strong> sudah tidak aktif. Silakan hubungi ' . esc_html( $s['kailo_name'] ) . ( $s['kailo_phone'] ? ' di ' . esc_html( $s['kailo_phone'] ) : '' ) . ' bila Anda memerlukan salinan PKS atau ingin memperbarui data.</p></div></div>';
+			return '<div class="kpks-portal" style="' . esc_attr( self::brand_vars( $s ) ) . '"><div class="kpks-card kpks-top"><div class="kpks-hero"><div class="kpks-brand">' . esc_html( $s['kailo_name'] ) . '</div><h2>Tautan sudah kedaluwarsa</h2></div><div class="kpks-top-body"><p>Demi keamanan, tautan PKS nomor <strong>' . esc_html( Kailo_PKS_Helpers::get( $id, 'contract_number' ) ) . '</strong> sudah tidak aktif. Silakan hubungi ' . esc_html( $s['kailo_name'] ) . ( $s['kailo_phone'] ? ' di ' . esc_html( $s['kailo_phone'] ) : '' ) . ' bila Anda memerlukan salinan PKS atau ingin memperbarui data.</p></div></div></div>';
 		}
 		$status   = Kailo_PKS_Helpers::status( $id );
 		$signed   = in_array( $status, array( 'client_signed', 'signed', 'final' ), true );
@@ -308,12 +308,19 @@ class Kailo_PKS_Portal {
 
 		ob_start();
 		?>
-		<div class="kpks-portal">
+		<div class="kpks-portal" style="<?php echo esc_attr( self::brand_vars( $s ) ); ?>">
 			<div class="kpks-card kpks-top">
-				<div class="kpks-brand"><?php echo esc_html( $s['kailo_name'] ); ?></div>
-				<h2>Perjanjian Kerja Sama</h2>
+				<div class="kpks-hero"><div class="kpks-hero-row">
+					<?php if ( $s['logo_url'] ) : ?><img class="kpks-logo" src="<?php echo esc_url( $s['logo_url'] ); ?>" alt="<?php echo esc_attr( $s['kailo_name'] ); ?>"><?php endif; ?>
+					<div>
+						<div class="kpks-brand"><?php echo esc_html( $s['kailo_name'] ); ?></div>
+						<h2>Perjanjian Kerja Sama</h2>
+					</div>
+				</div>
 				<p class="kpks-sub">Nomor <strong><?php echo esc_html( Kailo_PKS_Helpers::get( $id, 'contract_number', '-' ) ); ?></strong>
 					<?php if ( Kailo_PKS_Helpers::get( $id, 'client_company' ) ) : ?> · <?php echo esc_html( Kailo_PKS_Helpers::get( $id, 'client_company' ) ); ?><?php endif; ?></p>
+				</div>
+				<div class="kpks-top-body">
 				<div class="kpks-chips">
 					<span class="kpks-chip kpks-st-<?php echo esc_attr( $status ); ?>"><?php echo esc_html( $labels[ $status ] ?? $status ); ?></span>
 					<?php if ( in_array( $status, array( 'signed', 'final' ), true ) || 'expired' === $val[0] ) : ?>
@@ -331,6 +338,7 @@ class Kailo_PKS_Portal {
 				<?php if ( $signed ) : ?>
 					<p><a class="kpks-btn" href="<?php echo esc_url( $pdf_url ); ?>"><?php echo 'final' === $status ? 'Unduh PKS final (ber-e-Meterai)' : 'Unduh PKS (PDF)'; ?></a></p>
 				<?php endif; ?>
+				</div>
 			</div>
 
 			<?php echo self::message( $msg ); // phpcs:ignore ?>
@@ -407,7 +415,7 @@ class Kailo_PKS_Portal {
 				<?php if ( ! $signed && $missingC ) : ?>
 					<p class="kpks-note">Bagian berwarna kuning belum terisi.</p>
 				<?php endif; ?>
-				<div class="kpks-paper"><style><?php echo Kailo_PKS_Template::css(); // phpcs:ignore ?></style><?php echo Kailo_PKS_Template::document( $id, true ); // phpcs:ignore ?></div>
+				<div class="kpks-paper"><style><?php echo Kailo_PKS_Template::css(); // phpcs:ignore ?></style><?php echo str_replace( '<div class="kpks-doc">', '<div class="kpks-doc">' . Kailo_PKS_Template::web_letterhead(), Kailo_PKS_Template::document( $id, true ) ); // phpcs:ignore ?></div>
 			</div>
 
 			<?php if ( ! $signed ) : ?>
@@ -450,6 +458,13 @@ class Kailo_PKS_Portal {
 		</div>
 		<?php
 		return ob_get_clean();
+	}
+
+	/** CSS variables for the brand colour: accent, darker button shade (readable white text), hover, tint, dark. */
+	public static function brand_vars( $s ) {
+		$hex = Kailo_PKS_Helpers::hex( $s['brand_color'], '#f7680f' );
+		$dk  = Kailo_PKS_Helpers::hex( $s['brand_dark'], '#282828' );
+		return sprintf( '--k:%s;--kb:%s;--kbh:%s;--k2:%s;--kd:%s', $hex, Kailo_PKS_Helpers::shade( $hex, -0.12 ), Kailo_PKS_Helpers::shade( $hex, -0.2 ), Kailo_PKS_Helpers::shade( $hex, 0.92 ), $dk );
 	}
 
 	/** Step-by-step guide shown automatically on the client's first visit. */

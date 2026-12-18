@@ -199,6 +199,22 @@ class Kailo_PKS_Helpers {
 		);
 	}
 
+	/** Validate a #rrggbb colour. */
+	public static function hex( $c, $default ) {
+		$c = trim( (string) $c );
+		return preg_match( '/^#[0-9a-fA-F]{6}$/', $c ) ? strtolower( $c ) : $default;
+	}
+
+	/** Darken (negative) or lighten towards white (positive) a #rrggbb colour. */
+	public static function shade( $hex, $amount ) {
+		$rgb = array_map( 'hexdec', str_split( substr( $hex, 1 ), 2 ) );
+		foreach ( $rgb as &$v ) {
+			$v = $amount < 0 ? $v * ( 1 + $amount ) : $v + ( 255 - $v ) * $amount;
+			$v = max( 0, min( 255, (int) round( $v ) ) );
+		}
+		return vsprintf( '#%02x%02x%02x', $rgb );
+	}
+
 	/** WIT / WITA / WIB or UTC offset. */
 	public static function tz_label() {
 		$map = array( 'Asia/Jayapura' => 'WIT', 'Asia/Makassar' => 'WITA', 'Asia/Jakarta' => 'WIB', 'Asia/Pontianak' => 'WIB' );

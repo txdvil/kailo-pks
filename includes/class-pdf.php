@@ -14,6 +14,24 @@ class Kailo_PKS_PDF {
 		}
 	}
 
+	/** Letterhead images as data URIs: [header, footer] or [] when disabled. */
+	public static function letterhead() {
+		if ( ! Kailo_PKS_Settings::get( 'letterhead' ) ) {
+			return array();
+		}
+		$out = array();
+		foreach ( array( 'header', 'footer' ) as $part ) {
+			$custom = (string) Kailo_PKS_Settings::get( 'letterhead_' . $part . '_id' );
+			$path   = $custom ? get_attached_file( (int) $custom ) : '';
+			if ( ! $path || ! is_readable( $path ) ) {
+				$path = KAILO_PKS_DIR . 'assets/letterhead-' . $part . '.png';
+			}
+			$type         = wp_check_filetype( $path );
+			$out[ $part ] = 'data:' . ( $type['type'] ?: 'image/png' ) . ';base64,' . base64_encode( file_get_contents( $path ) ); // phpcs:ignore
+		}
+		return $out;
+	}
+
 	public static function filename( $id, $suffix = '' ) {
 		$num = sanitize_file_name( str_replace( '/', '-', Kailo_PKS_Helpers::get( $id, 'contract_number', 'PKS-' . $id ) ) );
 		$co  = sanitize_file_name( Kailo_PKS_Helpers::get( $id, 'client_company', '' ) );
@@ -21,14 +39,18 @@ class Kailo_PKS_PDF {
 	}
 
 	public static function html( $id ) {
+		$lh      = self::letterhead();
 		$status  = Kailo_PKS_Helpers::status( $id );
 		$signed  = in_array( $status, array( 'client_signed', 'signed', 'final' ), true );
 		$doc     = Kailo_PKS_Template::document( $id, ! $signed );
 		$draft   = ! in_array( $status, array( 'signed', 'final' ), true );
 		$css     = Kailo_PKS_Template::css() . '
-@page{margin:2.2cm 2.2cm 2cm 2.5cm}
+@page{margin:' . ( $lh ? '3.6cm 2.2cm 2.9cm 2.5cm' : '2.2cm 2.2cm 2cm 2.5cm' ) . '}
+.kpks-lh-top{position:fixed;top:-3.6cm;left:-2.5cm;width:21cm}
+.kpks-lh-bot{position:fixed;bottom:-2.9cm;left:-2.5cm;width:21cm}
+.kpks-lh-top img,.kpks-lh-bot img{width:21cm;display:block}
 body{margin:0}
-.kpks-footer{position:fixed;bottom:-1.2cm;left:0;right:0;font-family:"DejaVu Sans",sans-serif;font-size:8px;color:#777;text-align:center}
+.kpks-footer{position:fixed;bottom:' . ( $lh ? '-1.15cm' : '-1.2cm' ) . ';left:0;right:0;font-family:"DejaVu Sans",sans-serif;font-size:8px;color:#777;text-align:center}
 .kpks-watermark{position:fixed;top:40%;left:0;right:0;text-align:center;font-family:"DejaVu Sans",sans-serif;font-size:90px;color:rgba(200,0,0,.08);transform:rotate(-30deg)}
 .kpks-audit{page-break-before:always;font-family:"DejaVu Sans",sans-serif;font-size:9.5px}
 .kpks-audit h2{font-size:12px;text-align:left}
@@ -39,7 +61,8 @@ body{margin:0}
 ';
 		$footer = '<div class="kpks-footer">PKS No. ' . esc_html( Kailo_PKS_Helpers::get( $id, 'contract_number' ) ) . ' · ' . esc_html( Kailo_PKS_Settings::get( 'kailo_legal_name' ) ) . ' – ' . esc_html( Kailo_PKS_Helpers::get( $id, 'client_company' ) ) . '</div>';
 		$wm     = $draft ? '<div class="kpks-watermark">DRAF</div>' : '';
-		return '<!DOCTYPE html><html><head><meta charset="utf-8"><style>' . $css . '</style></head><body>' . $footer . $wm . $doc . ( $signed ? self::audit_page( $id ) : '' ) . '</body></html>';
+		$lhtml  = $lh ? '<div class="kpks-lh-top"><img src="' . $lh['header'] . '"></div><div class="kpks-lh-bot"><img src="' . $lh['footer'] . '"></div>' : '';
+		return '<!DOCTYPE html><html><head><meta charset="utf-8"><style>' . $css . '</style></head><body>' . $lhtml . $footer . $wm . $doc . ( $signed ? self::audit_page( $id ) : '' ) . '</body></html>';
 	}
 
 	private static function audit_page( $id ) {
@@ -88,7 +111,7 @@ body{margin:0}
 		$pdf->setPaper( 'A4', 'portrait' );
 		$pdf->render();
 		$canvas = $pdf->getCanvas();
-		$canvas->page_text( 520, 815, 'Hal. {PAGE_NUM}/{PAGE_COUNT}', $pdf->getFontMetrics()->getFont( 'DejaVu Sans' ), 7, array( 0.45, 0.45, 0.45 ) );
+		$canvas->page_text( 520, self::letterhead() ? 783 : 815, 'Hal. {PAGE_NUM}/{PAGE_COUNT}', $pdf->getFontMetrics()->getFont( 'DejaVu Sans' ), 7, array( 0.45, 0.45, 0.45 ) );
 		return $pdf->output();
 	}
 
