@@ -1,0 +1,564 @@
+<?php
+defined( 'ABSPATH' ) || exit;
+
+/**
+ * Contract post type, edit screen and Kailo-side actions.
+ */
+class Kailo_PKS_Contract {
+
+	public static function init() {
+		add_action( 'init', array( __CLASS__, 'register_post_type' ) );
+		add_action( 'add_meta_boxes', array( __CLASS__, 'meta_boxes' ) );
+		add_action( 'save_post_' . Kailo_PKS_Helpers::CPT, array( __CLASS__, 'save' ), 10, 2 );
+		add_action( 'post_edit_form_tag', array( __CLASS__, 'form_enctype' ) );
+		add_action( 'admin_post_kailo_pks_action', array( __CLASS__, 'handle_action' ) );
+		add_filter( 'wp_insert_post_data', array( __CLASS__, 'force_private' ), 10, 2 );
+	}
+
+	public static function register_post_type() {
+		register_post_type( Kailo_PKS_Helpers::CPT, array(
+			'labels'          => array(
+				'name'          => 'PKS Contracts',
+				'singular_name' => 'PKS Contract',
+				'add_new'       => 'New PKS',
+				'add_new_item'  => 'New PKS Contract',
+				'edit_item'     => 'Edit PKS Contract',
+				'search_items'  => 'Search contracts',
+				'menu_name'     => 'Kailo PKS',
+				'all_items'     => 'All contracts',
+			),
+			'public'          => false,
+			'show_ui'         => true,
+			'show_in_menu'    => true,
+			'menu_icon'       => 'dashicons-media-document',
+			'menu_position'   => 26,
+			'supports'        => array( 'title' ),
+			'capability_type' => 'post',
+			'map_meta_cap'    => true,
+			'show_in_rest'    => false,
+		) );
+	}
+
+	/** Contracts are never publicly viewable as posts. */
+	public static function force_private( $data, $postarr ) {
+		if ( Kailo_PKS_Helpers::CPT === $data['post_type'] && 'publish' === $data['post_status'] ) {
+			$data['post_status'] = 'private';
+		}
+		return $data;
+	}
+
+	public static function form_enctype( $post ) {
+		if ( Kailo_PKS_Helpers::CPT === $post->post_type ) {
+			echo ' enctype="multipart/form-data"';
+		}
+	}
+
+	public static function meta_boxes() {
+		$cpt = Kailo_PKS_Helpers::CPT;
+		add_meta_box( 'kpks_status', 'Status & signing', array( __CLASS__, 'box_status' ), $cpt, 'side', 'high' );
+		add_meta_box( 'kpks_contract', 'Contract terms (filled by Kailo)', array( __CLASS__, 'box_contract' ), $cpt, 'normal', 'high' );
+		add_meta_box( 'kpks_client', 'Client data (client can fill/update via portal)', array( __CLASS__, 'box_client' ), $cpt, 'normal', 'high' );
+		add_meta_box( 'kpks_preview', 'Preview', array( __CLASS__, 'box_preview' ), $cpt, 'normal', 'default' );
+		add_meta_box( 'kpks_log', 'Audit trail', array( __CLASS__, 'box_log' ), $cpt, 'normal', 'low' );
+	}
+
+	private static function locked( $post_id ) {
+		return in_array( Kailo_PKS_Helpers::status( $post_id ), array( 'client_signed', 'signed', 'final' ), true );
+	}
+
+	public static function box_contract( $post ) {
+		wp_nonce_field( 'kpks_save', 'kpks_nonce' );
+		$id     = $post->ID;
+		$locked = self::locked( $id );
+		if ( $locked ) {
+			echo '<div class="notice notice-warning inline"><p>The client has signed. Terms are frozen in the signed document. To change terms, create an addendum or a new PKS (use “Duplicate as new PKS”).</p></div>';
+		}
+		if ( ! Kailo_PKS_Helpers::get( $id, 'contract_number' ) && 'auto-draft' !== $post->post_status ) {
+			echo '<p class="description">Leave the PKS number empty to auto-generate it on save.</p>';
+		}
+		echo '<table class="form-table kpks-form">';
+		foreach ( Kailo_PKS_Helpers::contract_fields() as $key => $f ) {
+			list( $label, $type ) = $f;
+			$val = Kailo_PKS_Helpers::get( $id, $key );
+			if ( 'contract_date' === $key && ! $val ) {
+				$val = Kailo_PKS_Helpers::today();
+			}
+			if ( 'notice_days' === $key && '' === $val ) {
+				$val = 30;
+			}
+			$dis = $locked ? ' disabled' : '';
+			echo '<tr><th><label for="kpks_' . esc_attr( $key ) . '">' . esc_html( $label ) . '</label></th><td>';
+			switch ( $type ) {
+				case 'textarea':
+					if ( $locked ) {
+						echo '<div class="kpks-readonly">' . wp_kses_post( wpautop( $val ) ) . '</div>';
+					} else {
+						wp_editor( $val, 'kpks_' . $key, array(
+							'textarea_name' => 'kpks[' . $key . ']',
+							'textarea_rows' => 5,
+							'media_buttons' => false,
+							'teeny'         => true,
+							'quicktags'     => true,
+						) );
+					}
+					break;
+				case 'checkbox':
+					echo '<label><input type="checkbox" name="kpks[' . esc_attr( $key ) . ']" value="1" ' . checked( $val, 1, false ) . $dis . '> Renew automatically unless either party gives notice</label>';
+					break;
+				case 'date':
+					echo '<input type="date" id="kpks_' . esc_attr( $key ) . '" name="kpks[' . esc_attr( $key ) . ']" value="' . esc_attr( $val ) . '"' . $dis . '>';
+					if ( 'end_date' === $key ) {
+						echo ' <span class="kpks-quick-end">';
+						foreach ( array( 6, 12, 24 ) as $m ) {
+							echo '<button type="button" class="button button-small" data-months="' . esc_attr( $m ) . '"' . $dis . '>+' . esc_html( $m ) . ' months</button> ';
+						}
+						echo '</span>';
+					}
+					break;
+				case 'number':
+					echo '<input type="number" min="0" class="small-text" id="kpks_' . esc_attr( $key ) . '" name="kpks[' . esc_attr( $key ) . ']" value="' . esc_attr( $val ) . '"' . $dis . '>';
+					break;
+				default:
+					echo '<input type="text" class="regular-text" id="kpks_' . esc_attr( $key ) . '" name="kpks[' . esc_attr( $key ) . ']" value="' . esc_attr( $val ) . '"' . $dis . '>';
+			}
+			echo '</td></tr>';
+		}
+		echo '</table>';
+	}
+
+	public static function box_client( $post ) {
+		$id       = $post->ID;
+		$locked   = self::locked( $id );
+		$fields   = Kailo_PKS_Helpers::client_fields();
+		$changes  = get_post_meta( $id, '_kpks_post_sign_changes', true );
+		if ( $locked ) {
+			echo '<p class="description">Legal identity fields are frozen after signing. Contact fields (address, phone, email, bank) can still be updated; changes are logged and do not alter the signed document.</p>';
+		}
+		echo '<table class="form-table kpks-form">';
+		foreach ( $fields as $key => $f ) {
+			list( $label, $type, $required, $editable_after ) = $f;
+			$val = Kailo_PKS_Helpers::get( $id, $key );
+			$dis = ( $locked && ! $editable_after ) ? ' disabled' : '';
+			echo '<tr><th><label for="kpks_' . esc_attr( $key ) . '">' . esc_html( $label ) . ( $required ? ' *' : '' ) . '</label></th><td>';
+			if ( 'textarea' === $type ) {
+				echo '<textarea class="large-text" rows="2" id="kpks_' . esc_attr( $key ) . '" name="kpks[' . esc_attr( $key ) . ']"' . $dis . '>' . esc_textarea( $val ) . '</textarea>';
+			} elseif ( 'select' === $type ) {
+				echo '<select id="kpks_' . esc_attr( $key ) . '" name="kpks[' . esc_attr( $key ) . ']"' . $dis . '><option value="">—</option>';
+				foreach ( Kailo_PKS_Helpers::entity_options() as $o ) {
+					echo '<option ' . selected( $val, $o, false ) . '>' . esc_html( $o ) . '</option>';
+				}
+				echo '</select>';
+			} else {
+				echo '<input type="' . esc_attr( 'tel' === $type ? 'text' : $type ) . '" class="regular-text" id="kpks_' . esc_attr( $key ) . '" name="kpks[' . esc_attr( $key ) . ']" value="' . esc_attr( $val ) . '"' . $dis . '>';
+			}
+			echo '</td></tr>';
+		}
+		echo '</table>';
+		if ( is_array( $changes ) && $changes ) {
+			echo '<h4>Data changes after signing</h4><table class="widefat striped"><thead><tr><th>Time</th><th>Field</th><th>Old</th><th>New</th><th>By</th></tr></thead><tbody>';
+			foreach ( array_reverse( $changes ) as $c ) {
+				echo '<tr><td>' . esc_html( $c['time'] ) . '</td><td>' . esc_html( $fields[ $c['field'] ][0] ?? $c['field'] ) . '</td><td>' . esc_html( $c['old'] ) . '</td><td>' . esc_html( $c['new'] ) . '</td><td>' . esc_html( $c['by'] ) . '</td></tr>';
+			}
+			echo '</tbody></table>';
+		}
+	}
+
+	public static function box_preview( $post ) {
+		if ( 'auto-draft' === $post->post_status ) {
+			echo '<p>Save the contract first to see the preview.</p>';
+			return;
+		}
+		$id = $post->ID;
+		echo '<p>';
+		echo '<a class="button" target="_blank" href="' . esc_url( self::action_url( $id, 'pdf' ) ) . '">Download PDF (current)</a> ';
+		echo '<a class="button" target="_blank" href="' . esc_url( Kailo_PKS_Helpers::portal_url( $id ) ) . '">Open client portal</a>';
+		echo '</p>';
+		echo '<div class="kpks-preview-frame"><style>' . Kailo_PKS_Template::css() . '</style>' . Kailo_PKS_Template::document( $id, true ) . '</div>'; // phpcs:ignore
+	}
+
+	public static function box_log( $post ) {
+		$log = get_post_meta( $post->ID, '_kpks_log', true );
+		$hash = Kailo_PKS_Helpers::get( $post->ID, 'doc_hash' );
+		if ( $hash ) {
+			echo '<p><strong>Signed document hash (SHA-256):</strong> <code>' . esc_html( $hash ) . '</code></p>';
+		}
+		if ( ! is_array( $log ) || ! $log ) {
+			echo '<p>No activity yet.</p>';
+			return;
+		}
+		echo '<table class="widefat striped kpks-log"><thead><tr><th>Time</th><th>Actor</th><th>IP</th><th>Event</th></tr></thead><tbody>';
+		foreach ( array_reverse( $log ) as $row ) {
+			echo '<tr><td>' . esc_html( $row['time'] ) . '</td><td>' . esc_html( $row['actor'] ) . '</td><td>' . esc_html( $row['ip'] ) . '</td><td>' . esc_html( $row['msg'] ) . '</td></tr>';
+		}
+		echo '</tbody></table>';
+	}
+
+	public static function box_status( $post ) {
+		$id = $post->ID;
+		if ( 'auto-draft' === $post->post_status ) {
+			echo '<p>Fill in the terms and save. Then you can send the signing link to the client.</p>';
+			return;
+		}
+		$status   = Kailo_PKS_Helpers::status( $id );
+		$statuses = Kailo_PKS_Helpers::statuses();
+		$val      = Kailo_PKS_Helpers::validity( $id );
+		$link     = Kailo_PKS_Helpers::portal_url( $id );
+		$settings = Kailo_PKS_Settings::all();
+		?>
+		<p><strong>Status:</strong> <span class="kpks-badge kpks-st-<?php echo esc_attr( $status ); ?>"><?php echo esc_html( $statuses[ $status ] ?? $status ); ?></span></p>
+		<p><strong>Validity:</strong> <span class="kpks-badge kpks-val-<?php echo esc_attr( $val[0] ); ?>"><?php echo esc_html( $val[1] ); ?></span>
+			<?php if ( null !== $val[3] && 'cancelled' !== $val[0] ) : ?>
+				<br><small><?php echo $val[3] >= 0 ? esc_html( $val[3] . ' days left' ) : esc_html( abs( $val[3] ) . ' days ago' ); ?></small>
+			<?php endif; ?>
+		</p>
+		<hr>
+		<p><strong>Client link</strong><br>
+			<input type="text" class="widefat kpks-copy" readonly value="<?php echo esc_attr( $link ); ?>" onclick="this.select()">
+			<button type="button" class="button button-small kpks-copy-btn" data-copy="<?php echo esc_attr( $link ); ?>">Copy</button>
+			<a class="button button-small" target="_blank" href="<?php echo esc_url( 'https://wa.me/' . preg_replace( '/\D/', '', preg_replace( '/^0/', '62', (string) Kailo_PKS_Helpers::get( $id, 'client_phone' ) ) ) . '?text=' . rawurlencode( "Halo, berikut tautan Perjanjian Kerja Sama dengan {$settings['kailo_name']}. Silakan periksa, lengkapi data, dan tanda tangani:\n{$link}" ) ); ?>">WhatsApp</a>
+		</p>
+		<?php
+		$actions = array();
+		if ( in_array( $status, array( 'draft', 'sent', 'client_filled' ), true ) ) {
+			$actions['send'] = Kailo_PKS_Helpers::get( $id, 'client_email' ) ? 'Email link to client' : '';
+		}
+		if ( 'client_signed' === $status ) {
+			echo '<hr><p><strong>Sign as Kailo</strong></p>';
+			if ( $settings['kailo_signature'] ) {
+				echo '<p><img class="kpks-sig-preview" src="' . esc_attr( $settings['kailo_signature'] ) . '" alt=""></p>';
+				echo '<p><a class="button button-primary" href="' . esc_url( self::action_url( $id, 'kailo_sign_saved' ) ) . '">Sign with saved signature</a></p><p><small>or draw below:</small></p>';
+			}
+			?>
+			<div class="kpks-sigpad-wrap">
+				<canvas class="kpks-sigpad" width="260" height="120"></canvas>
+				<button type="button" class="button button-small kpks-sig-clear">Clear</button>
+				<input type="hidden" name="kpks_kailo_signature" value="">
+				<p><button type="submit" class="button" name="kpks_do" value="kailo_sign_drawn">Sign with drawn signature</button></p>
+			</div>
+			<?php
+		}
+		if ( in_array( $status, array( 'signed', 'final' ), true ) ) {
+			echo '<hr><p><strong>e-Meterai</strong></p>';
+			$stamped = Kailo_PKS_Helpers::get( $id, 'stamped_file' );
+			if ( 'signed' === $status ) {
+				echo '<ol class="kpks-steps">';
+				echo '<li><a href="' . esc_url( self::action_url( $id, 'pdf' ) ) . '" target="_blank">Download signed PDF</a></li>';
+				echo '<li>Affix e-Meterai on the box at <a href="' . esc_url( $settings['meterai_url'] ) . '" target="_blank" rel="noopener">official distributor</a></li>';
+				echo '<li>Upload the stamped PDF here:</li></ol>';
+			}
+			if ( $stamped ) {
+				echo '<p>✅ Stamped PDF uploaded ' . esc_html( Kailo_PKS_Helpers::get( $id, 'stamped_at' ) ) . '<br><a href="' . esc_url( self::action_url( $id, 'stamped' ) ) . '" target="_blank">Download final PDF</a></p>';
+				echo '<p><small>Replace file:</small></p>';
+			}
+			echo '<input type="file" name="kpks_stamped_pdf" accept="application/pdf">';
+			echo '<p><button type="submit" class="button button-primary" name="kpks_do" value="upload_stamped">Upload stamped PDF</button></p>';
+		}
+		echo '<hr><p class="kpks-actions">';
+		if ( ! empty( $actions['send'] ) ) {
+			echo '<a class="button button-primary" href="' . esc_url( self::action_url( $id, 'send' ) ) . '">' . esc_html( $actions['send'] ) . '</a> ';
+		}
+		if ( 'final' === $status || 'signed' === $status ) {
+			echo '<a class="button" href="' . esc_url( self::action_url( $id, 'notify_final' ) ) . '">Email final PKS to client</a> ';
+		}
+		echo '<a class="button" href="' . esc_url( self::action_url( $id, 'duplicate' ) ) . '">Duplicate as new PKS / renewal</a> ';
+		echo '<a class="button" href="' . esc_url( self::action_url( $id, 'new_token' ) ) . '" onclick="return confirm(\'The old link will stop working. Continue?\')">New link</a> ';
+		if ( 'cancelled' !== $status ) {
+			echo '<a class="button kpks-danger" href="' . esc_url( self::action_url( $id, 'cancel' ) ) . '" onclick="return confirm(\'Cancel this PKS?\')">Cancel PKS</a>';
+		}
+		if ( in_array( $status, array( 'client_signed', 'cancelled' ), true ) ) {
+			echo ' <a class="button kpks-danger" href="' . esc_url( self::action_url( $id, 'reset' ) ) . '" onclick="return confirm(\'Remove signatures and return to draft? The client must sign again.\')">Reset to draft</a>';
+		}
+		echo '</p>';
+	}
+
+	public static function action_url( $id, $do ) {
+		return wp_nonce_url( admin_url( 'admin-post.php?action=kailo_pks_action&id=' . (int) $id . '&do=' . $do ), 'kpks_action_' . $id );
+	}
+
+	/* ---------------- Saving ---------------- */
+
+	public static function save( $post_id, $post ) {
+		if ( defined( 'DOING_AUTOSAVE' ) && DOING_AUTOSAVE ) {
+			return;
+		}
+		if ( ! isset( $_POST['kpks_nonce'] ) || ! wp_verify_nonce( sanitize_text_field( wp_unslash( $_POST['kpks_nonce'] ) ), 'kpks_save' ) ) {
+			return;
+		}
+		if ( ! current_user_can( 'edit_post', $post_id ) ) {
+			return;
+		}
+		$in     = isset( $_POST['kpks'] ) ? (array) wp_unslash( $_POST['kpks'] ) : array(); // phpcs:ignore
+		$locked = self::locked( $post_id );
+
+		if ( ! Kailo_PKS_Helpers::get( $post_id, 'token' ) ) {
+			Kailo_PKS_Helpers::set( $post_id, 'token', Kailo_PKS_Helpers::new_token() );
+			Kailo_PKS_Helpers::set( $post_id, 'status', 'draft' );
+			Kailo_PKS_Helpers::log( $post_id, 'Contract created' );
+		}
+
+		if ( ! $locked ) {
+			foreach ( Kailo_PKS_Helpers::contract_fields() as $key => $f ) {
+				$type = $f[1];
+				if ( 'checkbox' === $type ) {
+					Kailo_PKS_Helpers::set( $post_id, $key, empty( $in[ $key ] ) ? 0 : 1 );
+					continue;
+				}
+				if ( ! array_key_exists( $key, $in ) ) {
+					continue;
+				}
+				$v = $in[ $key ];
+				if ( 'textarea' === $type ) {
+					$v = wp_kses_post( $v );
+				} elseif ( 'date' === $type ) {
+					$v = preg_match( '/^\d{4}-\d{2}-\d{2}$/', $v ) ? $v : '';
+				} elseif ( 'number' === $type ) {
+					$v = absint( $v );
+				} else {
+					$v = sanitize_text_field( $v );
+				}
+				Kailo_PKS_Helpers::set( $post_id, $key, $v );
+			}
+			if ( ! Kailo_PKS_Helpers::get( $post_id, 'contract_number' ) ) {
+				Kailo_PKS_Helpers::set( $post_id, 'contract_number', Kailo_PKS_Settings::next_number( Kailo_PKS_Helpers::get( $post_id, 'contract_date' ) ) );
+			}
+		}
+
+		self::save_client_fields( $post_id, $in, $locked, 'admin:' . wp_get_current_user()->user_login );
+
+		// Keep the post title meaningful.
+		$company = Kailo_PKS_Helpers::get( $post_id, 'client_company' );
+		if ( $company && ( '' === $post->post_title || 'Auto Draft' === $post->post_title ) ) {
+			remove_action( 'save_post_' . Kailo_PKS_Helpers::CPT, array( __CLASS__, 'save' ), 10 );
+			wp_update_post( array( 'ID' => $post_id, 'post_title' => 'PKS ' . $company ) );
+			add_action( 'save_post_' . Kailo_PKS_Helpers::CPT, array( __CLASS__, 'save' ), 10, 2 );
+		}
+
+		// Kailo sign / upload buttons submitted with the edit form.
+		$do = isset( $_POST['kpks_do'] ) ? sanitize_key( $_POST['kpks_do'] ) : '';
+		if ( 'kailo_sign_drawn' === $do ) {
+			$raw = Kailo_PKS_Helpers::decode_signature( wp_unslash( $_POST['kpks_kailo_signature'] ?? '' ) ); // phpcs:ignore
+			if ( $raw ) {
+				self::kailo_sign( $post_id, Kailo_PKS_Helpers::png_data_url( $raw ) );
+			}
+		} elseif ( 'upload_stamped' === $do && ! empty( $_FILES['kpks_stamped_pdf']['tmp_name'] ) ) {
+			self::store_stamped( $post_id, $_FILES['kpks_stamped_pdf'] ); // phpcs:ignore
+		}
+	}
+
+	/**
+	 * Save client fields from admin or portal. Before signing: everything.
+	 * After signing: only contact fields; changes are recorded.
+	 * @return array changed field keys
+	 */
+	public static function save_client_fields( $post_id, $in, $locked, $by ) {
+		$changed = array();
+		$history = get_post_meta( $post_id, '_kpks_post_sign_changes', true );
+		$history = is_array( $history ) ? $history : array();
+		foreach ( Kailo_PKS_Helpers::client_fields() as $key => $f ) {
+			list( , $type, , $editable_after ) = $f;
+			if ( ! array_key_exists( $key, $in ) || ( $locked && ! $editable_after ) ) {
+				continue;
+			}
+			$v = $in[ $key ];
+			if ( 'textarea' === $type ) {
+				$v = sanitize_textarea_field( $v );
+			} elseif ( 'email' === $type ) {
+				$v = sanitize_email( $v );
+			} elseif ( 'select' === $type ) {
+				$v = in_array( $v, Kailo_PKS_Helpers::entity_options(), true ) ? $v : '';
+			} else {
+				$v = sanitize_text_field( $v );
+			}
+			$old = (string) Kailo_PKS_Helpers::get( $post_id, $key );
+			if ( $old === $v ) {
+				continue;
+			}
+			Kailo_PKS_Helpers::set( $post_id, $key, $v );
+			$changed[] = $key;
+			if ( $locked ) {
+				$history[] = array( 'time' => current_time( 'mysql' ), 'field' => $key, 'old' => $old, 'new' => $v, 'by' => $by );
+			}
+		}
+		if ( $changed ) {
+			if ( $locked ) {
+				update_post_meta( $post_id, '_kpks_post_sign_changes', $history );
+			}
+			Kailo_PKS_Helpers::log( $post_id, ( $locked ? 'Contact data updated after signing: ' : 'Client data updated: ' ) . implode( ', ', $changed ), $by );
+		}
+		return $changed;
+	}
+
+	/* ---------------- Actions ---------------- */
+
+	public static function handle_action() {
+		$id = isset( $_GET['id'] ) ? absint( $_GET['id'] ) : 0;
+		$do = isset( $_GET['do'] ) ? sanitize_key( $_GET['do'] ) : '';
+		check_admin_referer( 'kpks_action_' . $id );
+		if ( ! $id || Kailo_PKS_Helpers::CPT !== get_post_type( $id ) || ! current_user_can( 'edit_post', $id ) ) {
+			wp_die( 'Not allowed' );
+		}
+		$msg = '';
+		switch ( $do ) {
+			case 'pdf':
+				Kailo_PKS_PDF::stream( $id );
+				exit;
+			case 'stamped':
+				Kailo_PKS_PDF::stream_stamped( $id );
+				exit;
+			case 'send':
+				$msg = self::email_link( $id ) ? 'sent' : 'send_failed';
+				break;
+			case 'notify_final':
+				$msg = self::email_final( $id ) ? 'sent' : 'send_failed';
+				break;
+			case 'kailo_sign_saved':
+				$sig = Kailo_PKS_Settings::get( 'kailo_signature' );
+				$msg = ( $sig && self::kailo_sign( $id, $sig ) ) ? 'signed' : 'sign_failed';
+				break;
+			case 'new_token':
+				Kailo_PKS_Helpers::set( $id, 'token', Kailo_PKS_Helpers::new_token() );
+				Kailo_PKS_Helpers::log( $id, 'Client link regenerated (old link disabled)' );
+				$msg = 'token';
+				break;
+			case 'cancel':
+				Kailo_PKS_Helpers::set_status( $id, 'cancelled' );
+				break;
+			case 'reset':
+				foreach ( array( 'client_signature', 'client_signed_at', 'client_sign_ip', 'client_sign_ua', 'kailo_signature', 'kailo_signed_at', 'body_snapshot', 'doc_hash' ) as $k ) {
+					delete_post_meta( $id, '_kpks_' . $k );
+				}
+				delete_post_meta( $id, '_kpks_post_sign_changes' );
+				Kailo_PKS_Helpers::set_status( $id, 'draft', 'signatures removed' );
+				break;
+			case 'duplicate':
+				$new = self::duplicate( $id );
+				wp_safe_redirect( admin_url( 'post.php?post=' . $new . '&action=edit&kpks_msg=duplicated' ) );
+				exit;
+		}
+		wp_safe_redirect( admin_url( 'post.php?post=' . $id . '&action=edit' . ( $msg ? '&kpks_msg=' . $msg : '' ) ) );
+		exit;
+	}
+
+	public static function kailo_sign( $id, $sig_data_url ) {
+		if ( 'client_signed' !== Kailo_PKS_Helpers::status( $id ) ) {
+			return false;
+		}
+		Kailo_PKS_Helpers::set( $id, 'kailo_signature', $sig_data_url );
+		Kailo_PKS_Helpers::set( $id, 'kailo_signed_at', current_time( 'mysql' ) );
+		Kailo_PKS_Helpers::set( $id, 'kailo_signed_by', wp_get_current_user()->user_login );
+		Kailo_PKS_Helpers::log( $id, 'Signed by Kailo (' . wp_get_current_user()->display_name . ')' );
+		Kailo_PKS_Helpers::set_status( $id, 'signed' );
+		return true;
+	}
+
+	public static function store_stamped( $id, $file ) {
+		if ( ! in_array( Kailo_PKS_Helpers::status( $id ), array( 'signed', 'final' ), true ) ) {
+			return false;
+		}
+		if ( ! empty( $file['error'] ) || $file['size'] > 20 * MB_IN_BYTES ) {
+			return false;
+		}
+		$head = file_get_contents( $file['tmp_name'], false, null, 0, 5 ); // phpcs:ignore
+		if ( '%PDF-' !== $head ) {
+			return false;
+		}
+		$dir  = Kailo_PKS_Helpers::storage_dir();
+		$name = 'pks-' . $id . '-emeterai-' . wp_generate_password( 16, false ) . '.pdf';
+		if ( ! move_uploaded_file( $file['tmp_name'], $dir . '/' . $name ) ) {
+			return false;
+		}
+		$old = Kailo_PKS_Helpers::get( $id, 'stamped_file' );
+		if ( $old && file_exists( $dir . '/' . $old ) ) {
+			wp_delete_file( $dir . '/' . $old );
+		}
+		Kailo_PKS_Helpers::set( $id, 'stamped_file', $name );
+		Kailo_PKS_Helpers::set( $id, 'stamped_at', current_time( 'mysql' ) );
+		Kailo_PKS_Helpers::set( $id, 'stamped_sha256', hash_file( 'sha256', $dir . '/' . $name ) );
+		Kailo_PKS_Helpers::log( $id, 'Stamped (e-Meterai) PDF uploaded, sha256 ' . substr( hash_file( 'sha256', $dir . '/' . $name ), 0, 16 ) . '…' );
+		Kailo_PKS_Helpers::set_status( $id, 'final' );
+		return true;
+	}
+
+	public static function duplicate( $id ) {
+		$src = get_post( $id );
+		$new = wp_insert_post( array(
+			'post_type'   => Kailo_PKS_Helpers::CPT,
+			'post_status' => 'private',
+			'post_title'  => $src->post_title . ' (renewal)',
+		) );
+		$copy = array_merge( array_keys( Kailo_PKS_Helpers::client_fields() ), array( 'service_scope', 'fees', 'payment_terms', 'special_terms', 'auto_renew', 'notice_days' ) );
+		foreach ( $copy as $k ) {
+			Kailo_PKS_Helpers::set( $new, $k, Kailo_PKS_Helpers::get( $id, $k ) );
+		}
+		$end = Kailo_PKS_Helpers::get( $id, 'end_date' );
+		if ( $end ) {
+			$start = gmdate( 'Y-m-d', strtotime( $end . ' +1 day' ) );
+			$len   = max( 1, Kailo_PKS_Helpers::duration_months( Kailo_PKS_Helpers::get( $id, 'start_date' ), $end ) );
+			Kailo_PKS_Helpers::set( $new, 'start_date', $start );
+			Kailo_PKS_Helpers::set( $new, 'end_date', gmdate( 'Y-m-d', strtotime( $start . ' +' . $len . ' months -1 day' ) ) );
+		}
+		Kailo_PKS_Helpers::set( $new, 'contract_date', Kailo_PKS_Helpers::today() );
+		Kailo_PKS_Helpers::set( $new, 'contract_number', Kailo_PKS_Settings::next_number() );
+		Kailo_PKS_Helpers::set( $new, 'token', Kailo_PKS_Helpers::new_token() );
+		Kailo_PKS_Helpers::set( $new, 'status', 'draft' );
+		Kailo_PKS_Helpers::set( $new, 'previous_id', $id );
+		Kailo_PKS_Helpers::log( $new, 'Created as renewal/copy of #' . $id . ' (' . Kailo_PKS_Helpers::get( $id, 'contract_number' ) . ')' );
+		Kailo_PKS_Helpers::log( $id, 'Renewal/copy created: #' . $new );
+		return $new;
+	}
+
+	/* ---------------- Emails ---------------- */
+
+	public static function mail( $to, $subject, $html ) {
+		$s       = Kailo_PKS_Settings::all();
+		$headers = array( 'Content-Type: text/html; charset=UTF-8' );
+		if ( $s['kailo_email'] ) {
+			$headers[] = 'Reply-To: ' . $s['kailo_name'] . ' <' . $s['kailo_email'] . '>';
+		}
+		$body = '<div style="font-family:Arial,sans-serif;font-size:14px;line-height:1.6;color:#222;max-width:560px">' . $html . '<p style="color:#888;font-size:12px;margin-top:24px">' . esc_html( $s['kailo_legal_name'] ) . ' · ' . esc_html( $s['kailo_address'] ) . '</p></div>';
+		return wp_mail( $to, $subject, $body, $headers );
+	}
+
+	public static function email_link( $id ) {
+		$to = Kailo_PKS_Helpers::get( $id, 'client_email' );
+		if ( ! is_email( $to ) ) {
+			return false;
+		}
+		$s    = Kailo_PKS_Settings::all();
+		$link = Kailo_PKS_Helpers::portal_url( $id );
+		$name = Kailo_PKS_Helpers::get( $id, 'client_pic_name' );
+		$ok   = self::mail( $to, 'Perjanjian Kerja Sama ' . $s['kailo_name'] . ' – mohon ditinjau & ditandatangani',
+			'<p>Yth. ' . esc_html( $name ?: 'Bapak/Ibu' ) . ',</p>'
+			. '<p>Berikut draf Perjanjian Kerja Sama (PKS) nomor <strong>' . esc_html( Kailo_PKS_Helpers::get( $id, 'contract_number' ) ) . '</strong> dengan ' . esc_html( $s['kailo_legal_name'] ) . '.</p>'
+			. '<p>Melalui tautan di bawah, Anda dapat membaca draf, melengkapi atau memperbarui data perusahaan, lalu menandatangani secara elektronik.</p>'
+			. '<p><a href="' . esc_url( $link ) . '" style="display:inline-block;background:#0b5d4b;color:#fff;padding:10px 18px;border-radius:6px;text-decoration:none">Buka PKS</a></p>'
+			. '<p style="font-size:12px;color:#666">Tautan ini bersifat pribadi. Jangan diteruskan ke pihak lain.</p>' );
+		if ( $ok ) {
+			Kailo_PKS_Helpers::log( $id, 'Signing link emailed to ' . $to );
+			if ( 'draft' === Kailo_PKS_Helpers::status( $id ) ) {
+				Kailo_PKS_Helpers::set_status( $id, 'sent' );
+			}
+		}
+		return $ok;
+	}
+
+	public static function email_final( $id ) {
+		$to = Kailo_PKS_Helpers::get( $id, 'client_email' );
+		if ( ! is_email( $to ) ) {
+			return false;
+		}
+		$s     = Kailo_PKS_Settings::all();
+		$final = 'final' === Kailo_PKS_Helpers::status( $id );
+		$ok    = self::mail( $to, 'PKS ' . Kailo_PKS_Helpers::get( $id, 'contract_number' ) . ' – ' . ( $final ? 'dokumen final' : 'telah ditandatangani' ),
+			'<p>Yth. ' . esc_html( Kailo_PKS_Helpers::get( $id, 'client_pic_name' ) ?: 'Bapak/Ibu' ) . ',</p>'
+			. '<p>PKS nomor <strong>' . esc_html( Kailo_PKS_Helpers::get( $id, 'contract_number' ) ) . '</strong> telah ditandatangani kedua pihak' . ( $final ? ' dan dibubuhi e-Meterai' : '' ) . '. Masa berlaku: '
+			. esc_html( Kailo_PKS_Helpers::date_id( Kailo_PKS_Helpers::get( $id, 'start_date' ) ) ) . ' s.d. ' . esc_html( Kailo_PKS_Helpers::date_id( Kailo_PKS_Helpers::get( $id, 'end_date' ) ) ) . '.</p>'
+			. '<p>Dokumen dapat diunduh kapan saja melalui tautan berikut:</p>'
+			. '<p><a href="' . esc_url( Kailo_PKS_Helpers::portal_url( $id ) ) . '" style="display:inline-block;background:#0b5d4b;color:#fff;padding:10px 18px;border-radius:6px;text-decoration:none">Lihat & unduh PKS</a></p>'
+			. '<p>Terima kasih atas kepercayaan Anda kepada ' . esc_html( $s['kailo_name'] ) . '.</p>' );
+		if ( $ok ) {
+			Kailo_PKS_Helpers::log( $id, 'Final PKS notification emailed to ' . $to );
+		}
+		return $ok;
+	}
+}
