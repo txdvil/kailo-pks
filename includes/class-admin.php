@@ -156,6 +156,9 @@ class Kailo_PKS_Admin {
 			'signed'      => array( 'success', 'Signed as Kailo. Next: download the PDF, affix the e-Meterai, then upload the stamped PDF.' ),
 			'sign_failed' => array( 'error', 'Could not sign. The client must sign first, and a Kailo signature must be saved in Settings.' ),
 			'token'       => array( 'success', 'New client link generated.' ),
+			'reopened'    => array( 'success', 'Client link reactivated.' ),
+			'approved'    => array( 'success', 'Client change approved and applied.' ),
+			'rejected'    => array( 'success', 'Client change request rejected.' ),
 			'duplicated'  => array( 'success', 'New PKS created from the previous one (dates shifted to the next period). Review the terms, then send it.' ),
 		);
 		if ( isset( $map[ $m ] ) ) {

@@ -131,8 +131,25 @@ class Kailo_PKS_Contract {
 		$locked   = self::locked( $id );
 		$fields   = Kailo_PKS_Helpers::client_fields();
 		$changes  = get_post_meta( $id, '_kpks_post_sign_changes', true );
+		$pending = self::pending_changes( $id );
+		if ( $pending ) {
+			echo '<div class="kpks-pending"><h4>⚠ Change request from client – waiting for your approval</h4>';
+			echo '<p class="description">Verify with the client by phone/WhatsApp using the <strong>old</strong> number before approving – especially bank account changes.</p>';
+			echo '<table class="widefat striped"><thead><tr><th>Field</th><th>Current</th><th>Requested</th><th>Requested at</th><th>IP</th><th></th></tr></thead><tbody>';
+			foreach ( $pending as $key => $req ) {
+				echo '<tr><td>' . esc_html( $fields[ $key ][0] ?? $key ) . '</td><td>' . esc_html( $req['old'] ) . '</td><td><strong>' . esc_html( $req['new'] ) . '</strong></td><td>' . esc_html( $req['time'] ) . '</td><td>' . esc_html( $req['ip'] ) . '</td><td>'
+					. '<a class="button button-small" href="' . esc_url( self::action_url( $id, 'approve_change' ) . '&field=' . rawurlencode( $key ) ) . '">Approve</a> '
+					. '<a class="button button-small kpks-danger" href="' . esc_url( self::action_url( $id, 'reject_change' ) . '&field=' . rawurlencode( $key ) ) . '">Reject</a></td></tr>';
+			}
+			echo '</tbody></table><p><a class="button button-primary" href="' . esc_url( self::action_url( $id, 'approve_change' ) ) . '">Approve all</a> <a class="button kpks-danger" href="' . esc_url( self::action_url( $id, 'reject_change' ) ) . '">Reject all</a></p></div>';
+		}
+		if ( Kailo_PKS_Helpers::get( $id, 'email_set_by_client' ) ) {
+			echo '<div class="notice notice-warning inline"><p><strong>The client email was entered via the portal link, not by Kailo.</strong> The signing code (OTP) goes to this address. Confirm it really belongs to the client before you countersign.</p></div>';
+		}
 		if ( $locked ) {
-			echo '<p class="description">Legal identity fields are frozen after signing. Contact fields (address, phone, email, bank) can still be updated; changes are logged and do not alter the signed document.</p>';
+			echo '<p class="description">Legal identity fields are frozen after signing. The address can still be updated by the client (logged). Changes to email, phone and bank account requested by the client need your approval. Changes you make here apply directly and are logged; they do not alter the signed document.</p>';
+		} else {
+			echo '<p class="description">Fill in the client email yourself before sharing the link: once set, the client cannot change it (the signing code is sent there).</p>';
 		}
 		echo '<table class="form-table kpks-form">';
 		foreach ( $fields as $key => $f ) {
@@ -212,7 +229,23 @@ class Kailo_PKS_Contract {
 			<?php endif; ?>
 		</p>
 		<hr>
-		<p><strong>Client link</strong><br>
+		<?php
+		$exp = Kailo_PKS_Portal::link_expires_at( $id );
+		if ( ! Kailo_PKS_Helpers::get( $id, 'client_email' ) && ! in_array( $status, array( 'final', 'cancelled' ), true ) ) {
+			echo '<p class="kpks-warn">⚠ Fill in the client email before sharing the link.</p>';
+		}
+		if ( self::pending_changes( $id ) ) {
+			echo '<p class="kpks-warn">⚠ Client change request waiting for approval (see Client data).</p>';
+		}
+		?>
+		<p><strong>Client link</strong>
+			<?php if ( $exp && Kailo_PKS_Portal::link_expired( $id ) ) : ?>
+				<br><span class="kpks-badge kpks-val-expired">Link expired <?php echo esc_html( mysql2date( 'd-m-Y', $exp ) ); ?></span>
+				<a class="button button-small" href="<?php echo esc_url( self::action_url( $id, 'reopen_link' ) ); ?>">Reactivate</a>
+			<?php elseif ( $exp ) : ?>
+				<br><small>Link expires <?php echo esc_html( mysql2date( 'd-m-Y', $exp ) ); ?></small>
+			<?php endif; ?>
+			<br>
 			<input type="text" class="widefat kpks-copy" readonly value="<?php echo esc_attr( $link ); ?>" onclick="this.select()">
 			<button type="button" class="button button-small kpks-copy-btn" data-copy="<?php echo esc_attr( $link ); ?>">Copy</button>
 			<a class="button button-small" target="_blank" href="<?php echo esc_url( 'https://wa.me/' . preg_replace( '/\D/', '', preg_replace( '/^0/', '62', (string) Kailo_PKS_Helpers::get( $id, 'client_phone' ) ) ) . '?text=' . rawurlencode( "Halo, berikut tautan Perjanjian Kerja Sama dengan {$settings['kailo_name']}. Silakan periksa, lengkapi data, dan tanda tangani:\n{$link}" ) ); ?>">WhatsApp</a>
@@ -351,12 +384,19 @@ class Kailo_PKS_Contract {
 	 * @return array changed field keys
 	 */
 	public static function save_client_fields( $post_id, $in, $locked, $by ) {
-		$changed = array();
-		$history = get_post_meta( $post_id, '_kpks_post_sign_changes', true );
-		$history = is_array( $history ) ? $history : array();
+		$changed   = array();
+		$is_client = ( 'client' === $by );
+		$history   = get_post_meta( $post_id, '_kpks_post_sign_changes', true );
+		$history   = is_array( $history ) ? $history : array();
+		$pending   = self::pending_changes( $post_id );
+		$queued    = array();
 		foreach ( Kailo_PKS_Helpers::client_fields() as $key => $f ) {
 			list( , $type, , $editable_after ) = $f;
 			if ( ! array_key_exists( $key, $in ) || ( $locked && ! $editable_after ) ) {
+				continue;
+			}
+			// The client can never change an email that is already set: the OTP goes there.
+			if ( $is_client && 'client_email' === $key && '' !== (string) Kailo_PKS_Helpers::get( $post_id, 'client_email' ) ) {
 				continue;
 			}
 			$v = $in[ $key ];
@@ -371,7 +411,24 @@ class Kailo_PKS_Contract {
 			}
 			$old = (string) Kailo_PKS_Helpers::get( $post_id, $key );
 			if ( $old === $v ) {
+				if ( $is_client && isset( $pending[ $key ] ) ) {
+					unset( $pending[ $key ] ); // Client reverted a pending request.
+				}
 				continue;
+			}
+			// After signing, sensitive changes from the client wait for Kailo's approval.
+			if ( $is_client && $locked && in_array( $key, Kailo_PKS_Helpers::approval_fields(), true ) ) {
+				if ( isset( $pending[ $key ] ) && $pending[ $key ]['new'] === $v ) {
+					continue;
+				}
+				$pending[ $key ] = array( 'old' => $old, 'new' => $v, 'time' => current_time( 'mysql' ), 'ip' => Kailo_PKS_Helpers::ip() );
+				$queued[]        = $key;
+				continue;
+			}
+			if ( 'client_email' === $key && $is_client ) {
+				Kailo_PKS_Helpers::set( $post_id, 'email_set_by_client', 1 );
+			} elseif ( 'client_email' === $key ) {
+				delete_post_meta( $post_id, '_kpks_email_set_by_client' );
 			}
 			Kailo_PKS_Helpers::set( $post_id, $key, $v );
 			$changed[] = $key;
@@ -385,7 +442,60 @@ class Kailo_PKS_Contract {
 			}
 			Kailo_PKS_Helpers::log( $post_id, ( $locked ? 'Contact data updated after signing: ' : 'Client data updated: ' ) . implode( ', ', $changed ), $by );
 		}
-		return $changed;
+		if ( $is_client ) {
+			self::save_pending( $post_id, $pending );
+			if ( $queued ) {
+				Kailo_PKS_Helpers::log( $post_id, 'Change request waiting for approval: ' . implode( ', ', $queued ), $by );
+			}
+		}
+		return array( 'changed' => $changed, 'queued' => $queued );
+	}
+
+	/* ---------------- Pending change requests ---------------- */
+
+	public static function pending_changes( $post_id ) {
+		$p = get_post_meta( $post_id, '_kpks_pending_changes', true );
+		return is_array( $p ) ? $p : array();
+	}
+
+	private static function save_pending( $post_id, $pending ) {
+		if ( $pending ) {
+			update_post_meta( $post_id, '_kpks_pending_changes', $pending );
+		} else {
+			delete_post_meta( $post_id, '_kpks_pending_changes' );
+		}
+	}
+
+	/** Approve or reject pending client changes (all, or one field). */
+	public static function resolve_pending( $post_id, $approve, $field = '' ) {
+		$pending = self::pending_changes( $post_id );
+		$fields  = Kailo_PKS_Helpers::client_fields();
+		$history = get_post_meta( $post_id, '_kpks_post_sign_changes', true );
+		$history = is_array( $history ) ? $history : array();
+		$done    = array();
+		foreach ( $pending as $key => $req ) {
+			if ( $field && $field !== $key ) {
+				continue;
+			}
+			if ( $approve ) {
+				$old = (string) Kailo_PKS_Helpers::get( $post_id, $key );
+				Kailo_PKS_Helpers::set( $post_id, $key, $req['new'] );
+				if ( 'client_email' === $key ) {
+					delete_post_meta( $post_id, '_kpks_email_set_by_client' );
+				}
+				$history[] = array( 'time' => current_time( 'mysql' ), 'field' => $key, 'old' => $old, 'new' => $req['new'], 'by' => 'client (approved by ' . wp_get_current_user()->user_login . ')' );
+			}
+			$done[] = $fields[ $key ][0] ?? $key;
+			unset( $pending[ $key ] );
+		}
+		if ( $approve && $done ) {
+			update_post_meta( $post_id, '_kpks_post_sign_changes', $history );
+		}
+		self::save_pending( $post_id, $pending );
+		if ( $done ) {
+			Kailo_PKS_Helpers::log( $post_id, ( $approve ? 'Approved' : 'Rejected' ) . ' client change request: ' . implode( ', ', $done ) );
+		}
+		return $done;
 	}
 
 	/* ---------------- Actions ---------------- */
@@ -417,8 +527,20 @@ class Kailo_PKS_Contract {
 				break;
 			case 'new_token':
 				Kailo_PKS_Helpers::set( $id, 'token', Kailo_PKS_Helpers::new_token() );
+				Kailo_PKS_Helpers::set( $id, 'link_reopened_at', current_time( 'mysql' ) );
 				Kailo_PKS_Helpers::log( $id, 'Client link regenerated (old link disabled)' );
 				$msg = 'token';
+				break;
+			case 'reopen_link':
+				Kailo_PKS_Helpers::set( $id, 'link_reopened_at', current_time( 'mysql' ) );
+				Kailo_PKS_Helpers::log( $id, 'Expired client link reactivated' );
+				$msg = 'reopened';
+				break;
+			case 'approve_change':
+			case 'reject_change':
+				$field = isset( $_GET['field'] ) ? sanitize_key( $_GET['field'] ) : '';
+				self::resolve_pending( $id, 'approve_change' === $do, $field );
+				$msg = 'approve_change' === $do ? 'approved' : 'rejected';
 				break;
 			case 'cancel':
 				Kailo_PKS_Helpers::set_status( $id, 'cancelled' );

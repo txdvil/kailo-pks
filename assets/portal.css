@@ -55,3 +55,14 @@
 	.kpks-paper .kpks-doc{padding:18px 14px;font-size:11.5px}
 	.kpks-sigtable,.kpks-sigtable tbody,.kpks-sigtable tr,.kpks-sigcell{display:block;width:100%!important}
 }
+.kpks-guide{position:fixed;inset:0;z-index:99999;background:rgba(15,23,30,.55);display:flex;align-items:center;justify-content:center;padding:16px}
+.kpks-guide[hidden]{display:none}
+.kpks-guide-box{position:relative;background:#fff;border-radius:16px;max-width:460px;width:100%;padding:28px 26px 20px;box-shadow:0 20px 60px rgba(0,0,0,.3);font-family:system-ui,-apple-system,"Segoe UI",Roboto,Arial,sans-serif;font-size:15px;line-height:1.6;color:#1d2327}
+.kpks-guide-x{position:absolute;top:8px;right:12px;border:0;background:none;font-size:26px;line-height:1;color:#8c8f94;cursor:pointer}
+.kpks-guide-ico{font-size:40px;line-height:1;margin-bottom:8px}
+.kpks-guide-step h3{margin:0 0 8px;font-size:20px}
+.kpks-guide-step p{margin:0;min-height:120px}
+.kpks-guide-nav{display:flex;justify-content:space-between;align-items:center;margin-top:20px;gap:10px}
+.kpks-guide-dots span{display:inline-block;width:8px;height:8px;border-radius:50%;background:#dcdcde;margin-right:5px}
+.kpks-guide-dots span.on{background:#0b5d4b;width:20px;border-radius:4px}
+.kpks-guide-open{display:inline-block;margin:4px 0 0}

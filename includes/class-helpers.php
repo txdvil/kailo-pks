@@ -53,6 +53,11 @@ class Kailo_PKS_Helpers {
 		);
 	}
 
+	/** Fields whose change by the client after signing needs Kailo's approval. */
+	public static function approval_fields() {
+		return array( 'client_email', 'client_phone', 'client_bank_name', 'client_bank_account', 'client_bank_holder' );
+	}
+
 	public static function entity_options() {
 		return array( 'PT', 'CV', 'UD', 'Koperasi', 'Yayasan', 'Perorangan', 'Lainnya' );
 	}
@@ -90,6 +95,7 @@ class Kailo_PKS_Helpers {
 		$old = self::status( $post_id );
 		self::set( $post_id, 'status', $status );
 		if ( $old !== $status ) {
+			self::set( $post_id, 'status_changed_at', current_time( 'mysql' ) );
 			self::log( $post_id, sprintf( 'Status: %s → %s%s', $old, $status, $note ? ' (' . $note . ')' : '' ) );
 		}
 	}

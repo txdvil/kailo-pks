@@ -21,3 +21,6 @@
 .kpks-steps{margin-left:18px}
 .kpks-log td{font-size:12px}
 .column-kpks_status,.column-kpks_left{width:150px}
+.kpks-pending{border:2px solid #dba617;background:#fcf9e8;padding:8px 12px;margin:0 0 12px;border-radius:4px}
+.kpks-pending h4{margin:4px 0}
+.kpks-warn{color:#996800;font-weight:600}

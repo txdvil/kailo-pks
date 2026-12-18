@@ -29,6 +29,7 @@ class Kailo_PKS_Settings {
 			'notify_emails'       => get_option( 'admin_email' ),
 			'remind_client'       => 1,
 			'require_otp'         => 1,
+			'link_expiry_days'    => 30,
 			'meterai_party'       => 'client',
 			'meterai_url'         => 'https://e-meterai.co.id/',
 			'kailo_signature'     => '',
@@ -174,6 +175,7 @@ class Kailo_PKS_Settings {
 					</table>
 					<h2>Client signing</h2>
 					<table class="form-table">
+						<tr><th><label for="link_expiry_days">Client link expires</label></th><td><input type="number" min="0" class="small-text" id="link_expiry_days" name="link_expiry_days" value="<?php echo esc_attr( $s['link_expiry_days'] ); ?>"> days after the PKS becomes final (or cancelled). 0 = never. You can reactivate a link from the contract screen.</td></tr>
 						<tr><th>Email OTP</th><td><label><input type="checkbox" name="require_otp" value="1" <?php checked( $s['require_otp'] ); ?>> Client must enter a 6-digit code sent to their email before signing (recommended – stronger evidence of identity).</label></td></tr>
 					</table>
 					<h2>e-Meterai</h2>
@@ -273,7 +275,7 @@ class Kailo_PKS_Settings {
 		if ( isset( $p['meterai_party'] ) && in_array( $p['meterai_party'], array( 'client', 'kailo', 'both', 'none' ), true ) ) {
 			$opt['meterai_party'] = $p['meterai_party'];
 		}
-		foreach ( array( 'next_seq', 'seq_pad', 'warn_days', 'portal_page_id' ) as $k ) {
+		foreach ( array( 'next_seq', 'seq_pad', 'warn_days', 'portal_page_id', 'link_expiry_days' ) as $k ) {
 			if ( isset( $p[ $k ] ) ) {
 				$opt[ $k ] = absint( $p[ $k ] );
 			}

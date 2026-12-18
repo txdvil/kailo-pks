@@ -40,6 +40,29 @@ class Kailo_PKS_Portal {
 		return $id;
 	}
 
+	/** When the client link stops working (null = no expiry). MySQL datetime, site timezone. */
+	public static function link_expires_at( $id ) {
+		$days   = (int) Kailo_PKS_Settings::get( 'link_expiry_days', 30 );
+		$status = Kailo_PKS_Helpers::status( $id );
+		if ( $days <= 0 || ! in_array( $status, array( 'final', 'cancelled' ), true ) ) {
+			return null;
+		}
+		$base = (string) Kailo_PKS_Helpers::get( $id, 'status_changed_at', Kailo_PKS_Helpers::get( $id, 'stamped_at' ) );
+		$re   = (string) Kailo_PKS_Helpers::get( $id, 'link_reopened_at' );
+		if ( $re > $base ) {
+			$base = $re;
+		}
+		if ( ! $base ) {
+			return null;
+		}
+		return gmdate( 'Y-m-d H:i:s', strtotime( $base ) + $days * DAY_IN_SECONDS );
+	}
+
+	public static function link_expired( $id ) {
+		$exp = self::link_expires_at( $id );
+		return $exp && current_time( 'mysql' ) > $exp;
+	}
+
 	public static function noindex() {
 		if ( isset( $_GET['pks'] ) ) { // phpcs:ignore
 			echo '<meta name="robots" content="noindex,nofollow">' . "\n";
@@ -69,6 +92,9 @@ class Kailo_PKS_Portal {
 			return;
 		}
 		$status = Kailo_PKS_Helpers::status( $id );
+		if ( self::link_expired( $id ) ) {
+			return; // The shortcode shows the "expired" message; no downloads or changes.
+		}
 
 		if ( isset( $_GET['kpks_pdf'] ) ) { // phpcs:ignore
 			if ( 'cancelled' === $status ) {
@@ -97,12 +123,24 @@ class Kailo_PKS_Portal {
 
 		switch ( $action ) {
 			case 'save_data':
-				$changed = Kailo_PKS_Contract::save_client_fields( $id, $in, $signed, 'client' );
+				$old_email = Kailo_PKS_Helpers::get( $id, 'client_email' );
+				$res       = Kailo_PKS_Contract::save_client_fields( $id, $in, $signed, 'client' );
+				$changed   = $res['changed'];
+				$queued    = $res['queued'];
 				if ( $signed ) {
-					if ( $changed ) {
-						self::notify_kailo( $id, 'Klien memperbarui data kontak', 'Field: ' . implode( ', ', $changed ) );
+					$labels = Kailo_PKS_Helpers::client_fields();
+					$lbl    = function ( $keys ) use ( $labels ) {
+						return array_map( function ( $k ) use ( $labels ) {
+							return $labels[ $k ][0] ?? $k;
+						}, $keys );
+					};
+					if ( $queued ) {
+						self::notify_kailo( $id, 'Permintaan perubahan data klien – perlu persetujuan', 'Menunggu persetujuan: ' . implode( ', ', $lbl( $queued ) ) . ( $changed ? '. Langsung diperbarui: ' . implode( ', ', $lbl( $changed ) ) : '' ) . '. Verifikasi ke klien lewat nomor lama sebelum menyetujui.' );
+						self::notify_client_old_email( $id, $old_email, $lbl( $queued ) );
+					} elseif ( $changed ) {
+						self::notify_kailo( $id, 'Klien memperbarui data kontak', 'Field: ' . implode( ', ', $lbl( $changed ) ) );
 					}
-					self::redirect( $id, $changed ? 'updated' : 'nochange', 'kpks-data' );
+					self::redirect( $id, $queued ? 'queued' : ( $changed ? 'updated' : 'nochange' ), 'kpks-data' );
 				}
 				$missing = self::missing_client_fields( $id );
 				if ( ! $missing && in_array( $status, array( 'draft', 'sent' ), true ) ) {
@@ -205,6 +243,18 @@ class Kailo_PKS_Portal {
 			. '<p><a href="' . esc_url( admin_url( 'post.php?post=' . $id . '&action=edit' ) ) . '">Buka di dashboard</a></p>' );
 	}
 
+	/** Tell the client (at the email on file) that a change was requested via their link. */
+	private static function notify_client_old_email( $id, $email, $names ) {
+		if ( ! is_email( $email ) ) {
+			return;
+		}
+		$s = Kailo_PKS_Settings::all();
+		Kailo_PKS_Contract::mail( $email, 'Permintaan perubahan data PKS ' . Kailo_PKS_Helpers::get( $id, 'contract_number' ),
+			'<p>Yth. ' . esc_html( Kailo_PKS_Helpers::get( $id, 'client_pic_name' ) ?: 'Bapak/Ibu' ) . ',</p>'
+			. '<p>Kami menerima permintaan perubahan data berikut melalui tautan PKS Anda: <strong>' . esc_html( implode( ', ', $names ) ) . '</strong>.</p>'
+			. '<p>Perubahan belum berlaku sampai dikonfirmasi oleh ' . esc_html( $s['kailo_name'] ) . '. Jika Anda <strong>tidak</strong> meminta perubahan ini, segera hubungi kami' . ( $s['kailo_phone'] ? ' di ' . esc_html( $s['kailo_phone'] ) : '' ) . '.</p>' );
+	}
+
 	public static function missing_client_fields( $id ) {
 		$missing = array();
 		foreach ( Kailo_PKS_Helpers::client_fields() as $k => $f ) {
@@ -231,12 +281,16 @@ class Kailo_PKS_Portal {
 		$id = self::current_id();
 		wp_enqueue_style( 'kailo-pks-portal', KAILO_PKS_URL . 'assets/portal.css', array(), KAILO_PKS_VERSION );
 		wp_enqueue_script( 'kailo-pks-sigpad', KAILO_PKS_URL . 'assets/signature-pad.js', array(), KAILO_PKS_VERSION, true );
+		wp_enqueue_script( 'kailo-pks-portal', KAILO_PKS_URL . 'assets/portal.js', array(), KAILO_PKS_VERSION, true );
 
 		if ( ! $id ) {
 			return '<div class="kpks-portal"><div class="kpks-card"><h2>Tautan tidak valid</h2><p>Tautan PKS tidak ditemukan atau sudah diganti. Silakan hubungi ' . esc_html( Kailo_PKS_Settings::get( 'kailo_name' ) ) . ' untuk meminta tautan baru.</p></div></div>';
 		}
 
-		$s        = Kailo_PKS_Settings::all();
+		$s = Kailo_PKS_Settings::all();
+		if ( self::link_expired( $id ) ) {
+			return '<div class="kpks-portal"><div class="kpks-card kpks-top"><div class="kpks-brand">' . esc_html( $s['kailo_name'] ) . '</div><h2>Tautan sudah kedaluwarsa</h2><p>Demi keamanan, tautan PKS nomor <strong>' . esc_html( Kailo_PKS_Helpers::get( $id, 'contract_number' ) ) . '</strong> sudah tidak aktif. Silakan hubungi ' . esc_html( $s['kailo_name'] ) . ( $s['kailo_phone'] ? ' di ' . esc_html( $s['kailo_phone'] ) : '' ) . ' bila Anda memerlukan salinan PKS atau ingin memperbarui data.</p></div></div>';
+		}
 		$status   = Kailo_PKS_Helpers::status( $id );
 		$signed   = in_array( $status, array( 'client_signed', 'signed', 'final' ), true );
 		$val      = Kailo_PKS_Helpers::validity( $id );
@@ -244,6 +298,11 @@ class Kailo_PKS_Portal {
 		$msg      = isset( $_GET['kpks_m'] ) ? sanitize_key( $_GET['kpks_m'] ) : ''; // phpcs:ignore
 		$missingC = self::missing_client_fields( $id );
 		$missingT = self::missing_terms( $id );
+		if ( ! Kailo_PKS_Helpers::get( $id, 'first_opened_at' ) && ! current_user_can( 'edit_post', $id ) ) {
+			Kailo_PKS_Helpers::set( $id, 'first_opened_at', current_time( 'mysql' ) );
+			Kailo_PKS_Helpers::log( $id, 'Client opened the link for the first time', 'client' );
+		}
+		$pending  = Kailo_PKS_Contract::pending_changes( $id );
 		$pdf_url  = add_query_arg( array( 'pks' => Kailo_PKS_Helpers::get( $id, 'token' ), 'kpks_pdf' => 1 ), get_permalink() );
 
 		ob_start();
@@ -267,12 +326,14 @@ class Kailo_PKS_Portal {
 						<br><small>Berakhir <?php echo esc_html( abs( $val[3] ) ); ?> hari yang lalu. Hubungi kami untuk perpanjangan.</small>
 					<?php endif; ?>
 				</p>
+				<button type="button" class="kpks-link kpks-guide-open">❓ Panduan pengisian & tanda tangan</button>
 				<?php if ( $signed ) : ?>
 					<p><a class="kpks-btn" href="<?php echo esc_url( $pdf_url ); ?>"><?php echo 'final' === $status ? 'Unduh PKS final (ber-e-Meterai)' : 'Unduh PKS (PDF)'; ?></a></p>
 				<?php endif; ?>
 			</div>
 
 			<?php echo self::message( $msg ); // phpcs:ignore ?>
+			<?php echo self::guide( $id, $signed, $s ); // phpcs:ignore ?>
 
 			<?php if ( 'cancelled' === $status ) : ?>
 				<div class="kpks-card"><p>PKS ini telah dibatalkan oleh <?php echo esc_html( $s['kailo_name'] ); ?>.</p></div>
@@ -293,7 +354,10 @@ class Kailo_PKS_Portal {
 			<div class="kpks-card" id="kpks-data">
 				<h3><?php echo $signed ? 'Perbarui data kontak' : '1. Data perusahaan & penanda tangan'; ?></h3>
 				<?php if ( $signed ) : ?>
-					<p class="kpks-note">PKS sudah ditandatangani, jadi identitas hukum (nama perusahaan, penanda tangan, NPWP, dll.) terkunci. Anda tetap bisa memperbarui alamat, kontak, dan rekening; perubahan ini dicatat dan tidak mengubah isi PKS yang sudah ditandatangani. Perubahan identitas atau ketentuan memerlukan adendum, silakan hubungi kami.</p>
+					<p class="kpks-note">PKS sudah ditandatangani, jadi identitas hukum (nama perusahaan, penanda tangan, NPWP, dll.) terkunci. Alamat bisa langsung diperbarui. Perubahan nomor telepon dan rekening bank baru berlaku setelah dikonfirmasi oleh <?php echo esc_html( $s['kailo_name'] ); ?>, dan pemberitahuan dikirim ke email Anda yang terdaftar. Perubahan ini tidak mengubah isi PKS yang sudah ditandatangani. Perubahan identitas atau ketentuan memerlukan adendum.</p>
+					<?php if ( $pending ) : ?>
+						<div class="kpks-msg kpks-msg-warn">Menunggu konfirmasi <?php echo esc_html( $s['kailo_name'] ); ?>: <?php echo esc_html( implode( ', ', array_map( function ( $k ) { return Kailo_PKS_Helpers::client_fields()[ $k ][0] ?? $k; }, array_keys( $pending ) ) ) ); ?>.</div>
+					<?php endif; ?>
 				<?php else : ?>
 					<p class="kpks-note">Kolom bertanda * wajib diisi. Data ini akan tercantum di PKS.</p>
 				<?php endif; ?>
@@ -309,6 +373,13 @@ class Kailo_PKS_Portal {
 						}
 						$v    = Kailo_PKS_Helpers::get( $id, $key );
 						$wide = 'textarea' === $type ? ' kpks-wide' : '';
+						if ( 'client_email' === $key && '' !== (string) $v ) {
+							echo '<label class="kpks-field"><span>' . esc_html( $label ) . '</span><input type="email" value="' . esc_attr( $v ) . '" readonly disabled><small class="kpks-small">Kode verifikasi dikirim ke email ini. Untuk mengganti, hubungi ' . esc_html( $s['kailo_name'] ) . '.</small></label>';
+							continue;
+						}
+						if ( isset( $pending[ $key ] ) ) {
+							$v = $pending[ $key ]['new'];
+						}
 						echo '<label class="kpks-field' . esc_attr( $wide ) . '"><span>' . esc_html( $label ) . ( $required ? ' *' : '' ) . '</span>';
 						if ( 'textarea' === $type ) {
 							echo '<textarea name="kpks[' . esc_attr( $key ) . ']" rows="3"' . ( $required ? ' required' : '' ) . '>' . esc_textarea( $v ) . '</textarea>';
@@ -380,6 +451,36 @@ class Kailo_PKS_Portal {
 		return ob_get_clean();
 	}
 
+	/** Step-by-step guide shown automatically on the client's first visit. */
+	private static function guide( $id, $signed, $s ) {
+		$kailo = esc_html( $s['kailo_name'] );
+		$otp   = ! empty( $s['require_otp'] );
+		if ( $signed ) {
+			$steps = array(
+				array( '📄', 'PKS Anda sudah ditandatangani', 'Halaman ini menampilkan status PKS dan masa berlakunya. Simpan tautan ini; Anda bisa kembali kapan saja.' ),
+				array( '⬇️', 'Unduh dokumen', 'Tekan tombol <strong>Unduh PKS</strong> di bagian atas. Setelah ' . $kailo . ' membubuhkan e-Meterai, yang terunduh adalah versi final ber-e-Meterai.' ),
+				array( '✏️', 'Perbarui data kontak', 'Alamat bisa langsung diperbarui di bagian <strong>Perbarui data kontak</strong>. Perubahan nomor telepon dan rekening bank baru berlaku setelah dikonfirmasi oleh ' . $kailo . '.' ),
+			);
+		} else {
+			$steps = array(
+				array( '👋', 'Selamat datang', 'Ini adalah draf <strong>Perjanjian Kerja Sama (PKS)</strong> antara perusahaan Anda dan ' . $kailo . '. Semua dilakukan online, tanpa cetak dan tanpa tanda tangan basah. Prosesnya kira-kira 5–10 menit.<br><br><em>Tautan ini khusus untuk Anda. Jangan diteruskan ke orang lain.</em>' ),
+				array( '1️⃣', 'Lengkapi data perusahaan', 'Isi kolom bertanda <strong>*</strong>: nama perusahaan, bentuk usaha, alamat, nama dan jabatan penanda tangan, serta nomor telepon. Siapkan juga NPWP, NIB, dan rekening bank bila ada.<br><br>Lalu tekan <strong>Simpan & lihat draf</strong>. Data bisa diubah lagi selama PKS belum ditandatangani.' ),
+				array( '2️⃣', 'Baca draf PKS', 'Data Anda langsung masuk ke draf. Bagian berwarna <span class="kpks-missing">kuning</span> berarti belum terisi.<br><br>Baca semua pasal dengan teliti. Jika ada ketentuan yang ingin dibicarakan, hubungi ' . $kailo . ( $s['kailo_phone'] ? ' di ' . esc_html( $s['kailo_phone'] ) : '' ) . ' <strong>sebelum</strong> menandatangani.' ),
+				array( '3️⃣', 'Tanda tangan elektronik', ( $otp ? 'Tekan <strong>Kirim kode ke email</strong>, lalu masukkan 6 angka dari email (cek folder spam bila belum masuk). ' : '' ) . 'Ketik nama lengkap Anda persis seperti di data, buat tanda tangan di kotak dengan jari (HP) atau mouse (komputer), centang pernyataan persetujuan, lalu tekan <strong>Tanda tangani PKS</strong>.<br><br>Salah coret? Tekan <strong>Hapus & ulangi</strong>.' ),
+				array( '✅', 'Setelah itu', $kailo . ' akan menandatangani dan membubuhkan <strong>e-Meterai resmi</strong>. Anda akan menerima email, dan PKS final bisa diunduh dari halaman ini juga.<br><br>Tombol <strong>❓ Panduan</strong> di atas bisa dibuka lagi kapan saja.' ),
+			);
+		}
+		$h  = '<div class="kpks-guide" data-key="kpks_guide_' . (int) $id . ( $signed ? '_s' : '' ) . '" hidden role="dialog" aria-modal="true" aria-label="Panduan PKS">';
+		$h .= '<div class="kpks-guide-box"><button type="button" class="kpks-guide-x" aria-label="Tutup">×</button>';
+		foreach ( $steps as $i => $st ) {
+			$h .= '<div class="kpks-guide-step"' . ( $i ? ' hidden' : '' ) . '><div class="kpks-guide-ico">' . $st[0] . '</div><h3>' . esc_html( $st[1] ) . '</h3><p>' . wp_kses_post( $st[2] ) . '</p></div>';
+		}
+		$h .= '<div class="kpks-guide-nav"><div class="kpks-guide-dots">' . str_repeat( '<span></span>', count( $steps ) ) . '</div>';
+		$h .= '<div><button type="button" class="kpks-link kpks-guide-prev" hidden>Kembali</button> <button type="button" class="kpks-btn kpks-guide-next">Lanjut</button></div></div>';
+		$h .= '</div></div>';
+		return $h;
+	}
+
 	private static function mask_email( $e ) {
 		if ( ! $e || false === strpos( $e, '@' ) ) {
 			return '-';
@@ -393,6 +494,7 @@ class Kailo_PKS_Portal {
 			'saved'            => array( 'ok', 'Data tersimpan. Silakan periksa draf PKS di bawah.' ),
 			'saved_incomplete' => array( 'warn', 'Data tersimpan, tetapi masih ada kolom wajib yang kosong.' ),
 			'updated'          => array( 'ok', 'Perubahan data kontak tersimpan dan telah diberitahukan kepada kami.' ),
+			'queued'           => array( 'warn', 'Permintaan perubahan diterima dan akan berlaku setelah kami konfirmasi. Pemberitahuan juga dikirim ke email Anda yang terdaftar.' ),
 			'nochange'         => array( 'info', 'Tidak ada perubahan data.' ),
 			'otp_sent'         => array( 'ok', 'Kode verifikasi telah dikirim ke email Anda (cek juga folder spam). Berlaku 15 menit.' ),
 			'otp_fail'         => array( 'err', 'Email kode verifikasi gagal dikirim. Silakan hubungi kami.' ),
